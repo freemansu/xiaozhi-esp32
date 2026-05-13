@@ -1,9 +1,18 @@
 # IMU + Microphone Sync — UART Wire Protocol
 
-> 版本 1.0 · 2026-05-13 · ATK-DNESP32S3 IMU+Mic Sync 调试固件
-> 参考实现：[`tools/imu_mic_decoder.py`](../tools/imu_mic_decoder.py)
+> 版本 1.1 · 2026-05-13 · ATK-DNESP32S3 IMU+Mic Sync 调试固件
+> 参考实现：[`tools/imu_mic_decoder.py`](../tools/imu_mic_decoder.py)（离线）
+> · [`tools/imu_mic_sync_receiver.py`](../tools/imu_mic_sync_receiver.py)（实时）
 
 本文档定义设备通过 UART0 推流的二进制协议，包含字节级帧格式、CRC 算法、解析状态机和错误恢复策略，足够任何语言独立实现接收端。
+
+> **重要约定 — 帧类型均为可选**
+> 协议定义了 AUDIO、IMU、STAT 三种帧类型，但**任何子集**都是合法的运行模式。
+> 接收端**不得**假设某类帧必定出现，也不得因为某类帧长时间未出现而判定为故障。
+> 当前固件提供编译期开关，例如：
+> - **IMU-only 模式**（当前默认）：`AUDIO_CAPTURE_ENABLED=0`，只输出 IMU + STAT
+> - **完整模式**：`AUDIO_CAPTURE_ENABLED=1`，输出 AUDIO + IMU + STAT
+> 接收端只需对收到的帧按 TYPE 分发；未收到的类型保持空状态即可。
 
 ---
 
@@ -55,7 +64,7 @@
 
 ### 4.1 AUDIO — `TYPE = 0x01`
 
-PCM 麦克风数据。
+PCM 麦克风数据。**可选帧类型**：当固件 `AUDIO_CAPTURE_ENABLED=0` 时本类型完全不出现；接收端必须能在 AUDIO 缺席下正常工作。
 
 | 属性 | 值 |
 |---|---|
@@ -65,7 +74,7 @@ PCM 麦克风数据。
 | 单帧时长 | 10 ms |
 | 单帧样本数 | 80 |
 | `LEN` | **160** （= 80 × 2） |
-| 帧率 | ~100 帧/s |
+| 帧率 | ~100 帧/s（启用时） |
 | 单帧总字节 | 15 + 160 + 2 = **177 B** |
 
 **Payload 布局**：连续 80 个 `int16 LE`，按时间先后排列（第 0 个样本是本帧最早采样点）。
@@ -130,6 +139,8 @@ g_value = raw / 16384.0
 | 12 | `uptime_ms` | `u32 LE` | 开机以来毫秒数（由 `esp_timer_get_time() / 1000` 截断为 32 位） |
 
 **累计语义**：四个 `*_drop` 字段是**开机以来累计计数**，不在固件侧清零。接收端对相邻 STAT 帧取差值得到本区间丢帧数。`uptime_ms` 在约 49.7 天后 32 位回卷，调试场景不构成问题。
+
+**禁用模式下的字段含义**：若某采集源在固件中被禁用（如 IMU-only 模式下 audio 被禁），对应的 `*_drop` 字段恒为 `0`。STAT 帧本身仍按 1 Hz 正常输出（心跳不依赖于其他采集源）。
 
 ---
 
@@ -272,6 +283,10 @@ while ptr + 17 <= buf_len:   # 最小帧长 = header(15) + min_payload(0) + crc(
 
 ## 9. 带宽估算
 
+按固件配置不同，实际带宽分两档：
+
+### 9.1 完整模式（`AUDIO_CAPTURE_ENABLED=1`）
+
 | 帧类型 | 帧大小 | 帧率 | 带宽 |
 |---|---:|---:|---:|
 | AUDIO | 177 B | 100/s | 17.7 KB/s |
@@ -279,7 +294,17 @@ while ptr + 17 <= buf_len:   # 最小帧长 = header(15) + min_payload(0) + crc(
 | STAT | 33 B | 1/s | 0.033 KB/s |
 | **合计** | — | — | **~20 KB/s** |
 
-UART0 @ 921600 8N1 实际有效吞吐 ≈ 92 KB/s。当前协议占用率约 22%。
+UART0 @ 921600 8N1 实际有效吞吐 ≈ 92 KB/s。协议占用率约 **22%**。
+
+### 9.2 IMU-only 模式（`AUDIO_CAPTURE_ENABLED=0`，当前默认）
+
+| 帧类型 | 帧大小 | 帧率 | 带宽 |
+|---|---:|---:|---:|
+| IMU | 23 B | 100/s | 2.3 KB/s |
+| STAT | 33 B | 1/s | 0.033 KB/s |
+| **合计** | — | — | **~2.3 KB/s** |
+
+协议占用率约 **2.5%**。理论上可降波特率到 115200（占用 20%）仍跑得动，但保持 921600 让突发抓取/未来切回完整模式无需重新对接。
 
 ---
 
@@ -315,6 +340,7 @@ UART0 @ 921600 8N1 实际有效吞吐 ≈ 92 KB/s。当前协议占用率约 22%
 - `SYNC` `0xA5 0x5A` 不会变
 - 新增帧类型走未使用的 `TYPE` 编码（例如 `0x03` = 麦克风 + 立体声、`0x04` = 陀螺仪等）
 - 旧接收端遇到未知 `TYPE` 应跳过（按 `LEN` 计算 total 推进），**不要**当坏帧从 SYNC 重扫
+- 任何已定义的 `TYPE` 都可能因固件配置而完全缺席（见前文"重要约定"）；接收端不得依赖具体某类帧的存在判断设备状态——`STAT` 是唯一的心跳指标
 - 如果协议确实需要破坏性变更（例如 header 结构变化），将启用新的 SYNC 字节序列 `0xA5 0x5B`，老接收端会自然不识别
 
 ---
@@ -354,13 +380,24 @@ SYNC  TYPE LEN=160
 
 ## 附录 B — 接收端自检清单
 
-实现完成后，对一段 60 秒抓包跑以下检查：
+实现完成后，对一段 60 秒抓包跑以下检查。**勾选项按固件模式适用**：
 
-- [ ] `audio_frame_count ≈ 6000 ± 30`（100 Hz × 60 s）
-- [ ] `imu_frame_count ≈ 6000 ± 30`
+**两种模式都应满足：**
+
+- [ ] `imu_frame_count ≈ 6000 ± 30`（100 Hz × 60 s）
 - [ ] `stat_frame_count ≈ 60 ± 2`
 - [ ] `bad_byte_count < 3000`（启动期噪声 + 偶发 CRC 失败）
-- [ ] 最后一帧 STAT 的 `audio_drop + imu_drop + uart_drop` 接近 0
+- [ ] 最后一帧 STAT 的 `imu_drop + uart_drop` 接近 0
 - [ ] 任意两个相邻 IMU 帧 `(TS_US_next - TS_US_prev)` 应在 8000–12000 µs 范围（10 ms ± 20% 抖动）
 - [ ] 静止时 IMU `az` 均值在 `+16000 ~ +17000`（约 1 g）
+
+**仅完整模式应满足：**
+
+- [ ] `audio_frame_count ≈ 6000 ± 30`
 - [ ] 录到的 WAV 听感正常，无明显 click/丢字
+- [ ] STAT 的 `audio_drop` 接近 0
+
+**仅 IMU-only 模式应满足（也是反向自检）：**
+
+- [ ] `audio_frame_count == 0`
+- [ ] STAT 的 `audio_drop == 0`（恒为零，非"接近零"）
