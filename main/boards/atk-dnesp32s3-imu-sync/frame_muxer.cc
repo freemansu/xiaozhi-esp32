@@ -1,6 +1,5 @@
 #include "frame_muxer.h"
 
-#include <inttypes.h>
 #include <stdio.h>
 #include <string.h>
 #include <esp_timer.h>
@@ -85,14 +84,19 @@ void FrameMuxer::EmitAudio(const AudioCapture::Frame&) {
 }
 
 void FrameMuxer::EmitImu(const ImuCapture::Frame& f) {
+    // Split the 64-bit timestamp into two 32-bit halves to avoid `%llX`,
+    // which is unreliable under ESP-IDF's nano printf (CONFIG_NEWLIB_NANO_FORMAT=y).
+    const uint32_t ts_hi = static_cast<uint32_t>(f.ts_us >> 32);
+    const uint32_t ts_lo = static_cast<uint32_t>(f.ts_us & 0xFFFFFFFFULL);
     char line[40];
     int n = snprintf(line, sizeof(line),
-                     "%016" PRIX64 ",%04X,%04X,%04X\n",
-                     f.ts_us,
-                     (unsigned)(uint16_t)f.ax,
-                     (unsigned)(uint16_t)f.ay,
-                     (unsigned)(uint16_t)f.az);
-    if (n > 0 && n <= (int)sizeof(line)) {
+                     "%08X%08X,%04X,%04X,%04X\n",
+                     static_cast<unsigned>(ts_hi),
+                     static_cast<unsigned>(ts_lo),
+                     static_cast<unsigned>(static_cast<uint16_t>(f.ax)),
+                     static_cast<unsigned>(static_cast<uint16_t>(f.ay)),
+                     static_cast<unsigned>(static_cast<uint16_t>(f.az)));
+    if (n > 0 && n <= static_cast<int>(sizeof(line))) {
         sink_->WriteFrame(reinterpret_cast<const uint8_t*>(line),
                           static_cast<size_t>(n));
     }
