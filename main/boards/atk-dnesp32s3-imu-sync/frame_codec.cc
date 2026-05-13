@@ -1,6 +1,6 @@
 #include "frame_codec.h"
 
-#include <assert.h>
+#include <stdlib.h>
 #include <string.h>
 
 namespace imu_sync {
@@ -28,7 +28,9 @@ static inline void put_u64_le(uint8_t* p, uint64_t v) {
 
 size_t EncodeFrame(uint8_t* out, FrameType type, uint64_t ts_us, uint16_t seq,
                    const uint8_t* payload, uint16_t payload_len) {
-    assert(payload_len <= kMaxPayload);
+    if (payload_len > kMaxPayload) {
+        abort();
+    }
 
     out[0] = kSync0;
     out[1] = kSync1;
