@@ -29,13 +29,25 @@ void FrameMuxer::Loop() {
     ImuCapture::Frame   i{};
     bool have_a = false, have_i = false;
 
+    auto maybe_emit_stat = [this]() {
+        const uint64_t now = (uint64_t)esp_timer_get_time();
+        if (now - last_stat_us_ >= kStatPeriodUs) {
+            EmitStat(now);
+            last_stat_us_ = now;
+            ++stat_ticks_;
+        }
+    };
+
     for (;;) {
         if (!have_a) have_a = audio_->Pop(&a, 0);
         if (!have_i) have_i = imu_->Pop(&i,   0);
 
         if (!have_a && !have_i) {
-            // Nothing ready — block briefly on audio (10ms cadence is the slower one).
+            // Nothing ready — block briefly. Both producers run at 100 Hz (10 ms
+            // cadence); 5 ms wait bounds latency. Always check STAT here so the
+            // heartbeat survives a dual-source stall.
             have_a = audio_->Pop(&a, pdMS_TO_TICKS(5));
+            maybe_emit_stat();
             continue;
         }
 
@@ -46,12 +58,7 @@ void FrameMuxer::Loop() {
         if (pick_audio) { EmitAudio(a); have_a = false; }
         else            { EmitImu(i);   have_i = false; }
 
-        const uint64_t now = (uint64_t)esp_timer_get_time();
-        if (now - last_stat_us_ >= kStatPeriodUs) {
-            EmitStat(now);
-            last_stat_us_ = now;
-            ++stat_ticks_;
-        }
+        maybe_emit_stat();
     }
 }
 
