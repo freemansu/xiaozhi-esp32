@@ -50,6 +50,8 @@ extern "C" void debug_app_main(void) {
     imu.PowerOn();
 
     // Step 4: bring up audio capture (configures ES8388 + I2S RX).
+    // When AUDIO_CAPTURE_ENABLED == 0, skip codec/I2S init entirely.
+#if AUDIO_CAPTURE_ENABLED
     static AudioCapture audio(bus, ES8388_I2C_ADDR,
         AudioCapture::Pins{
             AUDIO_I2S_GPIO_MCLK,
@@ -58,6 +60,10 @@ extern "C" void debug_app_main(void) {
             AUDIO_I2S_GPIO_DIN,
         });
     if (!audio.Start()) abort();
+    AudioCapture* audio_ptr = &audio;
+#else
+    AudioCapture* audio_ptr = nullptr;
+#endif
 
     // Step 5: bring up IMU sampler task.
     static ImuCapture imu_cap(&imu, IMU_SAMPLE_RATE_HZ);
@@ -68,8 +74,8 @@ extern "C" void debug_app_main(void) {
                          /*tx*/ GPIO_NUM_43, /*rx*/ GPIO_NUM_44,
                          UART_SINK_TX_BUF_BYTES);
 
-    // Step 7: muxer.
-    static FrameMuxer muxer(&audio, &imu_cap, &sink);
+    // Step 7: muxer (audio_ptr may be nullptr — muxer degrades to IMU-only).
+    static FrameMuxer muxer(audio_ptr, &imu_cap, &sink);
     if (!muxer.Start()) abort();
 
     // Idle the main task; the three workers do everything.

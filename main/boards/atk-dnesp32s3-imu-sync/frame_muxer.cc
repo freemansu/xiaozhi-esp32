@@ -39,14 +39,15 @@ void FrameMuxer::Loop() {
     };
 
     for (;;) {
-        if (!have_a) have_a = audio_->Pop(&a, 0);
-        if (!have_i) have_i = imu_->Pop(&i,   0);
+        if (!have_a && audio_) have_a = audio_->Pop(&a, 0);
+        if (!have_i)           have_i = imu_->Pop(&i, 0);
 
         if (!have_a && !have_i) {
             // Nothing ready — block briefly. Both producers run at 100 Hz (10 ms
-            // cadence); 5 ms wait bounds latency. Always check STAT here so the
+            // cadence); short wait bounds latency. Always check STAT here so the
             // heartbeat survives a dual-source stall.
-            have_a = audio_->Pop(&a, pdMS_TO_TICKS(5));
+            if (audio_) have_a = audio_->Pop(&a, pdMS_TO_TICKS(5));
+            else        have_i = imu_->Pop(&i,   pdMS_TO_TICKS(10));
             maybe_emit_stat();
             continue;
         }
@@ -81,7 +82,7 @@ void FrameMuxer::EmitImu(const ImuCapture::Frame& f) {
 }
 
 void FrameMuxer::EmitStat(uint64_t now_us) {
-    uint32_t a_drop = audio_->DropCount();
+    uint32_t a_drop = audio_ ? audio_->DropCount() : 0;
     uint32_t i_drop = imu_->DropCount();
     uint32_t u_drop = sink_->DropCount();
     uint32_t up_ms  = (uint32_t)(now_us / 1000ULL);

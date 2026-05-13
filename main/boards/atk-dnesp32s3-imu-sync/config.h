@@ -3,7 +3,12 @@
 
 #include <driver/gpio.h>
 
-// Audio (ES8388, I2S)
+// Audio capture toggle. Set to 0 to suppress the audio pipeline entirely:
+// ES8388/I2S are not initialized, no AUDIO frames are emitted, the receiver
+// sees only IMU + STAT. Flip to 1 to re-enable.
+#define AUDIO_CAPTURE_ENABLED   0
+
+// Audio (ES8388, I2S) — only consulted when AUDIO_CAPTURE_ENABLED == 1.
 #define AUDIO_INPUT_SAMPLE_RATE 8000
 #define AUDIO_FRAME_SAMPLES     80           // 10 ms @ 8 kHz — tuned for breathing-sound capture
 #define AUDIO_I2S_GPIO_MCLK     GPIO_NUM_3
