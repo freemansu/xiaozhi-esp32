@@ -431,6 +431,14 @@ choice BOARD_TYPE
     config BOARD_TYPE_ATK_DNESP32S3
         bool "正点原子DNESP32S3开发板"
         depends on IDF_TARGET_ESP32S3
+    config BOARD_TYPE_ATK_DNESP32S3_IMU_SYNC
+        bool "正点原子DNESP32S3 (IMU+Mic Sync 调试固件)"
+        depends on IDF_TARGET_ESP32S3
+        help
+            Debug-only firmware variant. Streams synchronized
+            QMA6100P + ES8388 microphone data as binary frames
+            over UART0 @ 921600 bps. Voice-assistant logic is
+            bypassed.
     config BOARD_TYPE_ATK_DNESP32S3_BOX
         bool "正点原子DNESP32S3-BOX"
         depends on IDF_TARGET_ESP32S3
