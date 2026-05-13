@@ -1,0 +1,14 @@
+# Debug firmware that streams binary on UART0 — keep UART quiet
+CONFIG_BOOTLOADER_LOG_LEVEL_NONE=y
+CONFIG_BOOTLOADER_LOG_LEVEL=0
+CONFIG_LOG_DEFAULT_LEVEL_NONE=y
+CONFIG_LOG_DEFAULT_LEVEL=0
+CONFIG_LOG_MAXIMUM_LEVEL=0
+CONFIG_ESP_CONSOLE_NONE=y
+
+# We talk to UART0 directly via uart_driver_install — disable IDF's console on it
+# CONFIG_ESP_CONSOLE_UART_DEFAULT is intentionally unset
+
+# Don't print boot rom messages where we can suppress
+CONFIG_ESP_DEBUG_OCDAWARE=n
+CONFIG_FREERTOS_UNICORE=n
