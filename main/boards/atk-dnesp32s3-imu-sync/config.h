@@ -4,7 +4,7 @@
 #include <driver/gpio.h>
 
 // Audio (ES8388, I2S)
-#define AUDIO_SAMPLE_RATE       24000
+#define AUDIO_INPUT_SAMPLE_RATE 24000
 #define AUDIO_FRAME_SAMPLES     240          // 10 ms @ 24 kHz
 #define AUDIO_I2S_GPIO_MCLK     GPIO_NUM_3
 #define AUDIO_I2S_GPIO_WS       GPIO_NUM_9
@@ -13,8 +13,8 @@
 #define AUDIO_I2S_GPIO_DOUT     GPIO_NUM_10  // unused but configured for ES8388 master clk
 
 // I2C0 — shared with ES8388 / XL9555 / QMA6100P
-#define I2C_SDA_PIN             GPIO_NUM_41
-#define I2C_SCL_PIN             GPIO_NUM_42
+#define AUDIO_CODEC_I2C_SDA_PIN GPIO_NUM_41
+#define AUDIO_CODEC_I2C_SCL_PIN GPIO_NUM_42
 #define I2C_FREQ_HZ             400000
 #define ES8388_I2C_ADDR         0x10
 #define QMA6100P_I2C_ADDR       0x12
