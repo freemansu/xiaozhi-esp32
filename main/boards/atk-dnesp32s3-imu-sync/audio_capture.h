@@ -15,8 +15,8 @@ class AudioCapture {
 public:
     struct Pins { gpio_num_t mclk, bclk, ws, din; };
 
-    static constexpr int kSampleRate     = 24000;
-    static constexpr int kSamplesPerFrame = 240;   // 10 ms
+    static constexpr int kSampleRate     = 8000;
+    static constexpr int kSamplesPerFrame = 80;    // 10 ms @ 8 kHz
 
     struct Frame {
         uint64_t ts_us;

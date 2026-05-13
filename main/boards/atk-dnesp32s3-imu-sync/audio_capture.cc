@@ -18,7 +18,7 @@ constexpr uint8_t kEs8388Init[][2] = {
     {0x02, 0xF3}, // power management — DAC disabled, ADC on
     {0x03, 0x09}, // ADC LIN1 / RIN1 (line input)
     {0x04, 0x00}, // DAC powered down
-    {0x09, 0x88}, // ADC PGA gain 0 dB
+    {0x09, 0x88}, // ADCCONTROL1: MIC PGA L/R = +24 dB (max). Bench-tune ADC digital volume (0x10/0x11) for additional boost if needed for quiet breathing sounds.
     {0x0A, 0x00},
     {0x0B, 0x02}, // ADCCONTROL3: ALC disabled (bit 7 = 0)
     {0x0C, 0x0C}, // I2S 16-bit, slave (ESP32 generates BCLK/WS)

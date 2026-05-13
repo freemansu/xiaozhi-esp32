@@ -23,7 +23,7 @@ import wave
 SYNC0, SYNC1 = 0xA5, 0x5A
 TYPE_AUDIO, TYPE_IMU, TYPE_STAT = 0x01, 0x02, 0xFF
 HEADER_LEN, CRC_LEN = 15, 2
-SAMPLE_RATE = 24000
+SAMPLE_RATE = 8000
 
 
 def crc16_ccitt(data: bytes) -> int:
@@ -62,8 +62,8 @@ def parse(buf: bytes):
             i += 1
             bad += 1
             continue
-        if ftype == TYPE_AUDIO and plen == 480:
-            samples = struct.unpack_from('<240h', payload, 0)
+        if ftype == TYPE_AUDIO and plen == 160:
+            samples = struct.unpack_from('<80h', payload, 0)
             audio.append((ts, seq, samples))
         elif ftype == TYPE_IMU and plen == 6:
             ax, ay, az = struct.unpack_from('<hhh', payload, 0)
@@ -102,12 +102,12 @@ def main():
         prev_ts = None
         for ts, _seq, samples in audio:
             if prev_ts is not None:
-                gap_us = ts - prev_ts - (240 * 1_000_000 // SAMPLE_RATE)
+                gap_us = ts - prev_ts - (80 * 1_000_000 // SAMPLE_RATE)
                 if gap_us > 0:
                     silent = int(gap_us * SAMPLE_RATE / 1_000_000)
                     if silent > 0:
                         w.writeframes(b'\x00\x00' * silent)
-            w.writeframes(struct.pack('<' + 'h' * 240, *samples))
+            w.writeframes(struct.pack('<' + 'h' * 80, *samples))
             prev_ts = ts
 
     with open(os.path.join(args.out, 'imu.csv'), 'w', newline='') as f:

@@ -4,8 +4,8 @@
 #include <driver/gpio.h>
 
 // Audio (ES8388, I2S)
-#define AUDIO_INPUT_SAMPLE_RATE 24000
-#define AUDIO_FRAME_SAMPLES     240          // 10 ms @ 24 kHz
+#define AUDIO_INPUT_SAMPLE_RATE 8000
+#define AUDIO_FRAME_SAMPLES     80           // 10 ms @ 8 kHz — tuned for breathing-sound capture
 #define AUDIO_I2S_GPIO_MCLK     GPIO_NUM_3
 #define AUDIO_I2S_GPIO_WS       GPIO_NUM_9
 #define AUDIO_I2S_GPIO_BCLK     GPIO_NUM_46
