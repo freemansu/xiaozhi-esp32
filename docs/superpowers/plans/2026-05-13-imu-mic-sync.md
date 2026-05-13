@@ -98,7 +98,7 @@ Create `main/boards/atk-dnesp32s3-imu-sync/config.h`:
 #include <driver/gpio.h>
 
 // Audio (ES8388, I2S)
-#define AUDIO_SAMPLE_RATE       24000
+#define AUDIO_INPUT_SAMPLE_RATE 24000
 #define AUDIO_FRAME_SAMPLES     240          // 10 ms @ 24 kHz
 #define AUDIO_I2S_GPIO_MCLK     GPIO_NUM_3
 #define AUDIO_I2S_GPIO_WS       GPIO_NUM_9
@@ -107,8 +107,8 @@ Create `main/boards/atk-dnesp32s3-imu-sync/config.h`:
 #define AUDIO_I2S_GPIO_DOUT     GPIO_NUM_10  // unused but configured for ES8388 master clk
 
 // I2C0 — shared with ES8388 / XL9555 / QMA6100P
-#define I2C_SDA_PIN             GPIO_NUM_41
-#define I2C_SCL_PIN             GPIO_NUM_42
+#define AUDIO_CODEC_I2C_SDA_PIN GPIO_NUM_41
+#define AUDIO_CODEC_I2C_SCL_PIN GPIO_NUM_42
 #define I2C_FREQ_HZ             400000
 #define ES8388_I2C_ADDR         0x10
 #define QMA6100P_I2C_ADDR       0x12
@@ -1286,8 +1286,8 @@ static i2c_master_bus_handle_t InitI2c() {
     i2c_master_bus_handle_t bus = nullptr;
     i2c_master_bus_config_t cfg = {
         .i2c_port = I2C_NUM_0,
-        .sda_io_num = I2C_SDA_PIN,
-        .scl_io_num = I2C_SCL_PIN,
+        .sda_io_num = AUDIO_CODEC_I2C_SDA_PIN,
+        .scl_io_num = AUDIO_CODEC_I2C_SCL_PIN,
         .clk_source = I2C_CLK_SRC_DEFAULT,
         .glitch_ignore_cnt = 7,
         .intr_priority = 0,
