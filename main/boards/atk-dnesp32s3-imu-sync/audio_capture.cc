@@ -39,10 +39,11 @@ AudioCapture::AudioCapture(i2c_master_bus_handle_t i2c_bus, uint8_t codec_addr,
     : bus_(i2c_bus), codec_addr_(codec_addr), pins_(pins) {}
 
 AudioCapture::~AudioCapture() {
-    if (rx_)  { i2s_channel_disable(rx_); i2s_del_channel(rx_); }
-    if (task_) vTaskDelete(task_);
-    if (ring_) vStreamBufferDelete(ring_);
-    if (codec_dev_) i2c_master_bus_rm_device(codec_dev_);
+    // Stop the worker first so it cannot reference rx_/ring_ after we free them.
+    if (task_) { vTaskDelete(task_); task_ = nullptr; }
+    if (rx_)   { i2s_channel_disable(rx_); i2s_del_channel(rx_); rx_ = nullptr; }
+    if (ring_) { vStreamBufferDelete(ring_); ring_ = nullptr; }
+    if (codec_dev_) { i2c_master_bus_rm_device(codec_dev_); codec_dev_ = nullptr; }
 }
 
 bool AudioCapture::InitEs8388() {

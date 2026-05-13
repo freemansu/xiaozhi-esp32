@@ -5,7 +5,12 @@
 ```
 idf.py set-target esp32s3
 idf.py menuconfig    # Board Type → "正点原子DNESP32S3 (IMU+Mic Sync 调试固件)"
-idf.py build
+
+# Chain the imu-sync defaults explicitly — IDF does not auto-merge
+# sdkconfig.defaults.<board>; without this override the bootloader logs
+# leak into the binary stream during the first ~200ms.
+SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults.esp32s3;sdkconfig.defaults.atk-dnesp32s3-imu-sync" \
+  idf.py build
 ```
 
 ## Flash
@@ -23,7 +28,8 @@ will emit only binary data — your normal `idf.py monitor` will show garbage.
 python -c "
 import serial
 s=serial.Serial('/dev/ttyUSB0', 921600, timeout=2)
-open('dump.bin','wb').write(b''.join(s.read(4096) for _ in range(2000)))
+with open('dump.bin','wb') as f:
+    f.write(b''.join(s.read(4096) for _ in range(2000)))
 "
 ```
 
