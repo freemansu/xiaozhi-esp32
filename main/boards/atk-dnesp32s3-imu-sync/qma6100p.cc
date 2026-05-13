@@ -64,6 +64,9 @@ bool Qma6100p::PowerOn() {
 
 bool Qma6100p::ReadSample(Sample* out) {
     uint8_t buf[6] = {};
+    // NOTE: I2cDevice::ReadRegs uses ESP_ERROR_CHECK internally; an I2C failure
+    // aborts rather than returning. ReadSample therefore always returns true,
+    // and any caller-side "false" branch is dead code.
     ReadRegs(kRegAccData, buf, sizeof(buf));
 
     // 14-bit signed values; low 2 bits of LSB are status/new-data; mask off then sign-extend.
