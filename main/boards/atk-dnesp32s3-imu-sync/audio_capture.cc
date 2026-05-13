@@ -20,7 +20,7 @@ constexpr uint8_t kEs8388Init[][2] = {
     {0x04, 0x00}, // DAC powered down
     {0x09, 0x88}, // ADC PGA gain 0 dB
     {0x0A, 0x00},
-    {0x0B, 0x82},
+    {0x0B, 0x02}, // ADCCONTROL3: ALC disabled (bit 7 = 0)
     {0x0C, 0x0C}, // I2S 16-bit, slave (ESP32 generates BCLK/WS)
     {0x0D, 0x02}, // ADC fs = MCLK/256
     {0x10, 0x00}, // ADC volume L = 0 dB
@@ -30,6 +30,7 @@ constexpr uint8_t kEs8388Init[][2] = {
     {0x1B, 0x00}, // DAC volume R
     {0x27, 0xB8}, // ADC mixer = ADC input
     {0x2A, 0xB8},
+    {0x2B, 0x80}, // DACCONTROL21: enable internal MCLK to ADC state machine
 };
 }  // namespace
 
@@ -56,11 +57,17 @@ bool AudioCapture::InitEs8388() {
     };
     if (i2c_master_bus_add_device(bus_, &dcfg, &codec_dev_) != ESP_OK) return false;
 
+    size_t i = 0;
     for (auto& r : kEs8388Init) {
         uint8_t pkt[2] = { r[0], r[1] };
         if (i2c_master_transmit(codec_dev_, pkt, 2, 100 / portTICK_PERIOD_MS) != ESP_OK) {
             return false;
         }
+        // The first two entries are reset assert + clear at register 0x00.
+        // The chip needs >1 ms between them or the clear is dropped while
+        // the reset is still propagating internally.
+        if (i == 0) vTaskDelay(pdMS_TO_TICKS(2));
+        ++i;
     }
     return true;
 }
@@ -116,6 +123,8 @@ void AudioCapture::Loop() {
                                          portMAX_DELAY);
         if (err != ESP_OK || got != sizeof(f.pcm)) {
             drop_count_++;
+            // Rate-limit spinning when I2S is in a persistent error state.
+            vTaskDelay(pdMS_TO_TICKS(10));
             continue;
         }
         f.ts_us = (uint64_t)esp_timer_get_time();
