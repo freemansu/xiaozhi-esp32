@@ -44,9 +44,10 @@ bool ImuCapture::Start() {
 
 void ImuCapture::TimerCb(void* arg) {
     auto* self = static_cast<ImuCapture*>(arg);
-    BaseType_t hpw = pdFALSE;
-    vTaskNotifyGiveFromISR(self->worker_, &hpw);
-    portYIELD_FROM_ISR(hpw);
+    // ESP_TIMER_TASK dispatch runs this in the esp_timer service task, not an ISR.
+    // Use the plain task notify API; the *FromISR variant + portYIELD_FROM_ISR
+    // would corrupt port_switch_flag here.
+    xTaskNotifyGive(self->worker_);
 }
 
 void ImuCapture::WorkerTaskTrampoline(void* arg) {
