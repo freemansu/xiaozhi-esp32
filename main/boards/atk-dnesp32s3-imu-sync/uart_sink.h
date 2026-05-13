@@ -3,6 +3,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include <driver/gpio.h>
 #include <driver/uart.h>
 
 namespace imu_sync {
