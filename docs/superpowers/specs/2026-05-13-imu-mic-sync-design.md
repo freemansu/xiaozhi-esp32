@@ -171,8 +171,9 @@ ES8388 的 I2C 初始化代码（约 30 行）由 `AudioCapture` 构造函数自
 | IMU | `int16 ax, ay, az`（小端） | 6 B |
 | STAT | `u32 audio_drop, imu_drop, uart_drop, uptime_ms` | 16 B |
 
-`uptime_ms` = `esp_timer_get_time() / 1000`。`*_drop` 字段在每次 STAT 帧发出
-**之后**清零（差分语义，便于上位机直接做条形图）。
+`uptime_ms` = `esp_timer_get_time() / 1000`。`*_drop` 字段为**开机以来累计**计数
+（不在固件侧清零，避免跨任务原子语义）；上位机对相邻 STAT 帧取差值即可得到
+本区间丢帧数。
 
 **单帧最大** = 495 B。**带宽估算** ≈ 51.8 KB/s（414 kbps），UART0 @ 921600 bps
 （≈ 92 KB/s）余量约 44%。
