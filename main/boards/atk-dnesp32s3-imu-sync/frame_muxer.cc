@@ -1,9 +1,11 @@
 #include "frame_muxer.h"
 
+#include <inttypes.h>
+#include <stdio.h>
 #include <string.h>
 #include <esp_timer.h>
 
-#include "frame_codec.h"
+#include "frame_codec.h"   // retained for easy revert to binary protocol
 
 namespace imu_sync {
 
@@ -63,40 +65,43 @@ void FrameMuxer::Loop() {
     }
 }
 
-void FrameMuxer::EmitAudio(const AudioCapture::Frame& f) {
-    uint8_t buf[kMaxFrame];
-    size_t  n = EncodeFrame(buf, kFrameAudio, f.ts_us, f.seq,
-                            reinterpret_cast<const uint8_t*>(f.pcm), sizeof(f.pcm));
-    sink_->WriteFrame(buf, n);
+// ---------------------------------------------------------------------------
+// Text-mode output (active mode).
+//
+// Per-sample line format:
+//   <ts_us 16-char hex>,<ax 4-char hex>,<ay 4-char hex>,<az 4-char hex>\n
+//
+// All values are unsigned hex representations. Signed int16 axis readings
+// are printed as 2's-complement bit patterns (e.g. -1 -> "FFFF"); receiver
+// reconstructs the signed value with `if v >= 0x8000: v -= 0x10000`.
+//
+// Line length = 16 + 1 + 4 + 1 + 4 + 1 + 4 + 1 = 32 bytes. At 100 Hz IMU
+// that's 3.2 KB/s on the wire — well under 921600 bps capacity.
+// ---------------------------------------------------------------------------
+
+void FrameMuxer::EmitAudio(const AudioCapture::Frame&) {
+    // Suppressed in text mode. A per-audio-sample text format would emit 80x
+    // more lines and is not currently needed for the IMU-only debug session.
 }
 
 void FrameMuxer::EmitImu(const ImuCapture::Frame& f) {
-    uint8_t payload[6];
-    memcpy(&payload[0], &f.ax, 2);
-    memcpy(&payload[2], &f.ay, 2);
-    memcpy(&payload[4], &f.az, 2);
-
-    uint8_t buf[kMaxFrame];
-    size_t  n = EncodeFrame(buf, kFrameImu, f.ts_us, f.seq, payload, sizeof(payload));
-    sink_->WriteFrame(buf, n);
+    char line[40];
+    int n = snprintf(line, sizeof(line),
+                     "%016" PRIX64 ",%04X,%04X,%04X\n",
+                     f.ts_us,
+                     (unsigned)(uint16_t)f.ax,
+                     (unsigned)(uint16_t)f.ay,
+                     (unsigned)(uint16_t)f.az);
+    if (n > 0 && n <= (int)sizeof(line)) {
+        sink_->WriteFrame(reinterpret_cast<const uint8_t*>(line),
+                          static_cast<size_t>(n));
+    }
 }
 
-void FrameMuxer::EmitStat(uint64_t now_us) {
-    uint32_t a_drop = audio_ ? audio_->DropCount() : 0;
-    uint32_t i_drop = imu_->DropCount();
-    uint32_t u_drop = sink_->DropCount();
-    uint32_t up_ms  = (uint32_t)(now_us / 1000ULL);
-
-    uint8_t payload[16];
-    memcpy(&payload[0],  &a_drop, 4);
-    memcpy(&payload[4],  &i_drop, 4);
-    memcpy(&payload[8],  &u_drop, 4);
-    memcpy(&payload[12], &up_ms,  4);
-
-    uint8_t buf[kMaxFrame];
-    size_t  n = EncodeFrame(buf, kFrameStat, now_us, stat_seq_++,
-                            payload, sizeof(payload));
-    sink_->WriteFrame(buf, n);
+void FrameMuxer::EmitStat(uint64_t /*now_us*/) {
+    // Suppressed in text mode — single-line CSV has no in-band STAT slot.
+    // If you need device-side drop visibility, revert this file to its
+    // pre-text-mode revision (search log for "tune(imu-sync): drop audio").
 }
 
 }  // namespace imu_sync

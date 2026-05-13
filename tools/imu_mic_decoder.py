@@ -1,126 +1,91 @@
 #!/usr/bin/env python3
-"""Decode an ATK-DNESP32S3 IMU+Mic Sync binary capture.
+"""Offline decoder for the ATK-DNESP32S3 IMU+Mic Sync text capture.
+
+Per-line format (ASCII, one IMU sample per line):
+
+    <ts_us:%016X>,<ax:%04X>,<ay:%04X>,<az:%04X>
 
 Usage:
-    python imu_mic_decoder.py dump.bin --out out/
+
+    python imu_mic_decoder.py dump.txt --out out/
 
 Produces:
-    out/audio.wav  (24 kHz / 16-bit / mono)
-    out/imu.csv    (ts_us, seq, ax, ay, az)
-    out/stat.csv   (ts_us, audio_drop, imu_drop, uart_drop, uptime_ms)
 
-Strategy: scan for the 2-byte sync 0xA5 0x5A; validate CRC16; skip 1 byte
-and retry on failure. Out-of-order frames are sorted by ts_us at the end.
+    out/imu.csv     ts_us, ax, ay, az    (decimal, signed)
+
+Bad/blank/comment lines are silently skipped and counted as `bad_lines`.
+
+Since the firmware now emits plain CSV, the simplest one-liner alternative is:
+
+    pandas.read_csv('dump.txt', header=None, names=['ts_us','ax','ay','az'],
+                    dtype=str, comment='#') \\
+          .apply(lambda c: c.map(lambda x: int(x, 16)))
+
+But this script keeps the same CLI interface as the older binary decoder
+so existing workflows continue to work.
 """
+
+from __future__ import annotations
 
 import argparse
 import csv
 import os
-import struct
 import sys
-import wave
-
-SYNC0, SYNC1 = 0xA5, 0x5A
-TYPE_AUDIO, TYPE_IMU, TYPE_STAT = 0x01, 0x02, 0xFF
-HEADER_LEN, CRC_LEN = 15, 2
-SAMPLE_RATE = 8000
+from typing import Iterable, List, Tuple
 
 
-def crc16_ccitt(data: bytes) -> int:
-    crc = 0xFFFF
-    for b in data:
-        crc ^= b << 8
-        for _ in range(8):
-            if crc & 0x8000:
-                crc = ((crc << 1) ^ 0x1021) & 0xFFFF
-            else:
-                crc = (crc << 1) & 0xFFFF
-    return crc
-
-
-def parse(buf: bytes):
-    audio, imu, stat = [], [], []
-    i, n = 0, len(buf)
+def parse_lines(lines: Iterable[str]) -> Tuple[List[Tuple[int, int, int, int]], int]:
+    """Parse text lines. Returns (rows, bad_lines)."""
+    rows: List[Tuple[int, int, int, int]] = []
     bad = 0
-    while i + HEADER_LEN + CRC_LEN <= n:
-        if buf[i] != SYNC0 or buf[i + 1] != SYNC1:
-            i += 1
+    for raw in lines:
+        line = raw.strip()
+        if not line or line.startswith('#'):
+            continue
+        parts = line.split(',')
+        if len(parts) != 4:
             bad += 1
             continue
-        ftype = buf[i + 2]
-        plen = struct.unpack_from('<H', buf, i + 3)[0]
-        if plen > 480 or i + HEADER_LEN + plen + CRC_LEN > n:
-            i += 1
+        try:
+            ts_us = int(parts[0], 16)
+            ax = int(parts[1], 16)
+            ay = int(parts[2], 16)
+            az = int(parts[3], 16)
+        except ValueError:
             bad += 1
             continue
-        ts = struct.unpack_from('<Q', buf, i + 5)[0]
-        seq = struct.unpack_from('<H', buf, i + 13)[0]
-        payload = buf[i + HEADER_LEN: i + HEADER_LEN + plen]
-        crc_got = struct.unpack_from('<H', buf, i + HEADER_LEN + plen)[0]
-        crc_exp = crc16_ccitt(buf[i + 2: i + HEADER_LEN + plen])
-        if crc_got != crc_exp:
-            i += 1
-            bad += 1
-            continue
-        if ftype == TYPE_AUDIO and plen == 160:
-            samples = struct.unpack_from('<80h', payload, 0)
-            audio.append((ts, seq, samples))
-        elif ftype == TYPE_IMU and plen == 6:
-            ax, ay, az = struct.unpack_from('<hhh', payload, 0)
-            imu.append((ts, seq, ax, ay, az))
-        elif ftype == TYPE_STAT and plen == 16:
-            ad, idr, ud, up = struct.unpack_from('<IIII', payload, 0)
-            stat.append((ts, ad, idr, ud, up))
-        i += HEADER_LEN + plen + CRC_LEN
-    return audio, imu, stat, bad
+        if ax >= 0x8000: ax -= 0x10000
+        if ay >= 0x8000: ay -= 0x10000
+        if az >= 0x8000: az -= 0x10000
+        rows.append((ts_us, ax, ay, az))
+    return rows, bad
 
 
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument('input')
-    ap.add_argument('--out', default='out')
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
+    ap.add_argument('input', help='Captured text dump (one CSV line per sample)')
+    ap.add_argument('--out', default='out', help='Output directory (default: out/)')
     args = ap.parse_args()
+
     os.makedirs(args.out, exist_ok=True)
 
-    with open(args.input, 'rb') as f:
-        buf = f.read()
+    with open(args.input, 'rb') as fb:
+        raw = fb.read()
+    text = raw.decode('ascii', errors='ignore')
+    rows, bad = parse_lines(text.splitlines())
 
-    audio, imu, stat, bad = parse(buf)
-    audio.sort(key=lambda r: r[0])
-    imu.sort(key=lambda r: r[0])
+    # Sort defensively in case of any out-of-order reception (the firmware
+    # emits monotonically, but boot noise or USB-UART buffering can shuffle).
+    rows.sort(key=lambda r: r[0])
 
-    print(f"audio frames: {len(audio)}  imu frames: {len(imu)}  "
-          f"stat frames: {len(stat)}  bad bytes: {bad}")
+    out_path = os.path.join(args.out, 'imu.csv')
+    with open(out_path, 'w', newline='') as f:
+        w = csv.writer(f)
+        w.writerow(['ts_us', 'ax', 'ay', 'az'])
+        w.writerows(rows)
 
-    # WAV: concatenate PCM in ts order. Gaps are filled with silence based on
-    # ts spacing vs nominal 10 ms / 240 samples.
-    wav_path = os.path.join(args.out, 'audio.wav')
-    with wave.open(wav_path, 'wb') as w:
-        w.setnchannels(1)
-        w.setsampwidth(2)
-        w.setframerate(SAMPLE_RATE)
-        prev_ts = None
-        for ts, _seq, samples in audio:
-            if prev_ts is not None:
-                gap_us = ts - prev_ts - (80 * 1_000_000 // SAMPLE_RATE)
-                if gap_us > 0:
-                    silent = int(gap_us * SAMPLE_RATE / 1_000_000)
-                    if silent > 0:
-                        w.writeframes(b'\x00\x00' * silent)
-            w.writeframes(struct.pack('<' + 'h' * 80, *samples))
-            prev_ts = ts
-
-    with open(os.path.join(args.out, 'imu.csv'), 'w', newline='') as f:
-        c = csv.writer(f)
-        c.writerow(['ts_us', 'seq', 'ax', 'ay', 'az'])
-        c.writerows(imu)
-
-    with open(os.path.join(args.out, 'stat.csv'), 'w', newline='') as f:
-        c = csv.writer(f)
-        c.writerow(['ts_us', 'audio_drop', 'imu_drop', 'uart_drop', 'uptime_ms'])
-        c.writerows(stat)
-
-    print(f"wrote {wav_path} + imu.csv + stat.csv")
+    print(f"parsed {len(rows)} samples, {bad} bad lines -> {out_path}",
+          file=sys.stderr)
 
 
 if __name__ == '__main__':
