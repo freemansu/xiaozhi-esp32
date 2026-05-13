@@ -1,6 +1,7 @@
 #include "uart_sink.h"
 
 #include <driver/uart.h>
+#include <esp_err.h>
 
 namespace imu_sync {
 
@@ -19,11 +20,13 @@ UartSink::UartSink(uart_port_t port, int baud, gpio_num_t tx_pin, gpio_num_t rx_
         .flags = {},
     };
 
-    // RX buffer must be non-zero per IDF; we don't read, but allocate a small one.
-    uart_driver_install(port_, /*rx_buf*/ 256, /*tx_buf*/ tx_buf_bytes, /*queue*/ 0,
-                        /*queue_handle*/ nullptr, 0);
-    uart_param_config(port_, &cfg);
-    uart_set_pin(port_, tx_pin, rx_pin, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE);
+    // Configure hardware first, then install driver + ISR, then set pins.
+    ESP_ERROR_CHECK(uart_param_config(port_, &cfg));
+    // RX buffer must be > UART_HW_FIFO_LEN per IDF assertion; we don't read.
+    ESP_ERROR_CHECK(uart_driver_install(port_, /*rx_buf*/ 256, /*tx_buf*/ tx_buf_bytes,
+                                        /*queue*/ 0, /*queue_handle*/ nullptr, 0));
+    ESP_ERROR_CHECK(uart_set_pin(port_, tx_pin, rx_pin,
+                                 UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE));
 }
 
 bool UartSink::WriteFrame(const uint8_t* data, size_t len) {
