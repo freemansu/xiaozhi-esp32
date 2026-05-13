@@ -90,7 +90,7 @@ class ImuMicSyncReceiver:
 
     def __init__(self,
                  port: str,
-                 baud: int = 921600,
+                 baud: int = 115200,
                  read_chunk: int = 4096,
                  timeout: float = 1.0):
         self._port_name = port
@@ -198,8 +198,8 @@ def main() -> None:
     ap = argparse.ArgumentParser(
         description="Real-time receiver for ATK-DNESP32S3 IMU+Mic Sync (text mode).")
     ap.add_argument('port', help='Serial port path, e.g. /dev/ttyUSB0 or COM3')
-    ap.add_argument('--baud', type=int, default=921600,
-                    help='Baud rate (default 921600)')
+    ap.add_argument('--baud', type=int, default=115200,
+                    help='Baud rate (default 115200)')
     args = ap.parse_args()
     _demo(args.port, args.baud)
 

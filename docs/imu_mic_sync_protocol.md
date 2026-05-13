@@ -20,7 +20,7 @@
 | 属性 | 值 |
 |---|---|
 | 端口 | UART0（板载 USB-UART 桥） |
-| 波特率 | 921600 bps |
+| 波特率 | 115200 bps |
 | 数据格式 | 8N1（8 数据位、无校验、1 停止位） |
 | 流控 | 无 |
 | 字符编码 | ASCII（高位永远为 0） |
@@ -129,10 +129,11 @@ loop:
 | 行长 | 32 字节 |
 | 行率 | 100 Hz |
 | 总速率 | **3.2 KB/s ≈ 26 kbps** |
-| UART 容量 | 921600 bps ≈ 92 KB/s |
-| 占用率 | **3.5%** |
+| UART 容量 | 115200 bps ≈ 11.52 KB/s |
+| 占用率 | **≈ 28%** |
 
-可降到 115200 bps（仍 23% 占用）。生产使用可考虑 230400 bps 兼顾稳定性与简易调试器兼容性。
+占用率虽不低，但稳态可控（3.2 KB/s 是平均也是峰值；100 Hz IMU 单一来源无突发）。
+如果未来再增加数据源（陀螺仪/温度/压力等），需要回升到 230400 或 460800 bps。
 
 ---
 
@@ -159,7 +160,7 @@ def parse(line: str):
     az = az - 0x10000 if az >= 0x8000 else az
     return ts, ax, ay, az
 
-with serial.Serial('/dev/ttyUSB0', 921600, timeout=1) as s:
+with serial.Serial('/dev/ttyUSB0', 115200, timeout=1) as s:
     while True:
         line = s.readline().decode('ascii', errors='ignore')
         sample = parse(line)
@@ -201,12 +202,12 @@ int parse_line(const char* line, uint64_t* ts, int16_t* ax, int16_t* ay, int16_t
 
 ```bash
 # 实时观察
-screen /dev/ttyUSB0 921600
+screen /dev/ttyUSB0 115200
 # 或
 cat /dev/ttyUSB0     # 配合 stty 设波特率
 
 # 抓一段
-stty -F /dev/ttyUSB0 921600 raw -echo
+stty -F /dev/ttyUSB0 115200 raw -echo
 head -c 100000 /dev/ttyUSB0 > dump.txt
 ```
 

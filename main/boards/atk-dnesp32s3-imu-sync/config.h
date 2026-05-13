@@ -29,7 +29,7 @@
 
 // UART output
 #define UART_SINK_PORT          UART_NUM_0
-#define UART_SINK_BAUD          921600
+#define UART_SINK_BAUD          115200
 #define UART_SINK_TX_BUF_BYTES  8192
 
 #endif // _BOARD_CONFIG_H_

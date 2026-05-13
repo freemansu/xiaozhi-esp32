@@ -1,6 +1,6 @@
 # IMU+Mic Sync — How to Run
 
-Current mode: **IMU-only, ASCII CSV over UART0 @ 921600 8N1.** One sample per
+Current mode: **IMU-only, ASCII CSV over UART0 @ 115200 8N1.** One sample per
 line. See [`../docs/imu_mic_sync_protocol.md`](../docs/imu_mic_sync_protocol.md)
 for the full wire format.
 
@@ -30,9 +30,9 @@ of `<ts_us>,<ax>,<ay>,<az>` lines — that's normal).
 ## Watch the live stream
 
 ```
-screen /dev/ttyUSB0 921600
+screen /dev/ttyUSB0 115200
 # or
-stty -F /dev/ttyUSB0 921600 raw -echo
+stty -F /dev/ttyUSB0 115200 raw -echo
 cat /dev/ttyUSB0
 ```
 
@@ -50,7 +50,7 @@ Expected (one line every ~10 ms):
 ```
 python -c "
 import serial, sys
-s = serial.Serial('/dev/ttyUSB0', 921600, timeout=1)
+s = serial.Serial('/dev/ttyUSB0', 115200, timeout=1)
 with open('dump.txt', 'wb') as f:
     for _ in range(20):
         f.write(s.read(8192))
