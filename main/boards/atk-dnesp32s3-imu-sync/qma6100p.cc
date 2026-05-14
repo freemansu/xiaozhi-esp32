@@ -10,7 +10,7 @@ namespace {
 // QMA6100P registers (per QST datasheet rev 1.x — verify against the actual
 // part on your board if you see incorrect IDs/ranges).
 constexpr uint8_t kRegChipId   = 0x00;   // expected 0x90
-constexpr uint8_t kRegAccData  = 0x01;   // 6 bytes: XL XH YL YH ZL ZH
+constexpr uint8_t kRegAccData  = 0x02;   // 6 bytes: XL XH YL YH ZL ZH (reg 0x01 is reserved)
 constexpr uint8_t kRegRange    = 0x0F;   // FSR: 0x01=±2g, 0x02=±4g, 0x04=±8g, 0x08=±16g
 constexpr uint8_t kRegBwOdr    = 0x10;   // ODR codes vary by part rev
 constexpr uint8_t kRegPwrMode  = 0x11;   // 0x80 = MODE_BIT (active)
