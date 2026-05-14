@@ -9,26 +9,37 @@ namespace imu_sync {
 namespace {
 // QMA6100P registers (per QST datasheet rev 1.x — verify against the actual
 // part on your board if you see incorrect IDs/ranges).
-constexpr uint8_t kRegChipId   = 0x00;   // expected 0x90
-constexpr uint8_t kRegAccData  = 0x02;   // 6 bytes: XL XH YL YH ZL ZH (reg 0x01 is reserved)
+constexpr uint8_t kRegChipId   = 0x00;   // expected 0x9x
+constexpr uint8_t kRegAccData  = 0x01;   // 6 bytes: XL XH YL YH ZL ZH
 constexpr uint8_t kRegRange    = 0x0F;   // FSR: 0x01=±2g, 0x02=±4g, 0x04=±8g, 0x08=±16g
 constexpr uint8_t kRegBwOdr    = 0x10;   // ODR codes vary by part rev
-constexpr uint8_t kRegPwrMode  = 0x11;   // 0x80 = MODE_BIT (active)
+constexpr uint8_t kRegPwrMode  = 0x11;   // MODE_BIT + MCLK selection
+constexpr uint8_t kRegStepCfg  = 0x12;
+constexpr uint8_t kRegOtpStat  = 0x33;
 constexpr uint8_t kRegSoftRst  = 0x36;   // Write 0xB6 then 0x00 to reset
-constexpr uint8_t kExpChipId   = 0x90;
+constexpr uint8_t kRegAna0     = 0x4A;
+constexpr uint8_t kRegAna1     = 0x56;
+constexpr uint8_t kRegAna2     = 0x5F;
+constexpr uint8_t kExpChipIdHi = 0x90;
 }  // namespace
 
 Qma6100p::Qma6100p(i2c_master_bus_handle_t bus, uint8_t addr)
     : I2cDevice(bus, addr) {
     // Soft reset on construction to guarantee a known state.
     WriteReg(kRegSoftRst, 0xB6);
-    vTaskDelay(pdMS_TO_TICKS(5));
+    vTaskDelay(pdMS_TO_TICKS(1));
     WriteReg(kRegSoftRst, 0x00);
-    vTaskDelay(pdMS_TO_TICKS(5));
+    for (int i = 0; i < 20; ++i) {
+        uint8_t stat = ReadReg(kRegOtpStat);
+        if ((stat & 0x05) == 0x05) {
+            break;
+        }
+        vTaskDelay(pdMS_TO_TICKS(1));
+    }
 }
 
 bool Qma6100p::VerifyChipId() {
-    return ReadReg(kRegChipId) == kExpChipId;
+    return (ReadReg(kRegChipId) & 0xF0) == kExpChipIdHi;
 }
 
 bool Qma6100p::SetRange(uint8_t g) {
@@ -58,7 +69,14 @@ bool Qma6100p::SetOdr(uint16_t hz) {
 
 bool Qma6100p::PowerOn() {
     WriteReg(kRegPwrMode, 0x80);
-    vTaskDelay(pdMS_TO_TICKS(2));
+    WriteReg(kRegPwrMode, 0x84);
+    WriteReg(kRegAna0, 0x20);
+    WriteReg(kRegAna1, 0x01);
+    WriteReg(kRegAna2, 0x80);
+    vTaskDelay(pdMS_TO_TICKS(1));
+    WriteReg(kRegAna2, 0x00);
+    WriteReg(kRegStepCfg, 0x00);
+    vTaskDelay(pdMS_TO_TICKS(10));
     return true;
 }
 

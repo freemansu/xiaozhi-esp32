@@ -32,46 +32,45 @@
 ## 2. 行格式
 
 ```
-<ts_us><,><ax><,><ay><,><az><LF>
+<ts_ms><,><ax_g><,><ay_g><,><az_g><LF>
 ```
 
 | 字段 | 类型 | 编码 | 值范围 |
 |---|---|---|---|
-| `ts_us` | u32 | 十进制，**无符号** | 0 .. 4294967295 |
-| `ax` | int16 | 十进制，**有符号**（负值带 `-` 前缀） | -32768 .. 32767 |
-| `ay` | int16 | 十进制，有符号 | -32768 .. 32767 |
-| `az` | int16 | 十进制，有符号 | -32768 .. 32767 |
+| `ts_ms` | u32 | 十进制，**无符号** | 0 .. 4294967295 |
+| `ax_g` | float | 十进制浮点，单位 g | 约 -2.0 .. +2.0 |
+| `ay_g` | float | 十进制浮点，单位 g | 约 -2.0 .. +2.0 |
+| `az_g` | float | 十进制浮点，单位 g | 约 -2.0 .. +2.0 |
 | 分隔符 | ASCII 逗号 `,` | — | 字段间共 3 个 |
 | 行尾 | ASCII LF (`\n`) | — | — |
 
-**字段宽度可变**（无零填充），典型行长 18–28 字节，最长 32 字节（`4294967295,-32768,-32768,-32768\n`）。
+**字段宽度可变**（无零填充），典型行长 30–45 字节。
 
 ### 2.1 实例
 
 ```
-100884214,100,0,16384
-100894214,99,-1,16382
-100904214,-100,-32768,1
+100884,0.024414,0.000000,1.000000
+100894,0.024170,-0.000244,0.999512
+100904,-0.024414,-0.050049,0.966553
 ```
 
 第三行解读：
-- `ts_us` = 100,904,214 µs（≈ 100.9 秒）
-- `ax` = −100
-- `ay` = −32768
-- `az` = +1
+- `ts_ms` = 100,904 ms（≈ 100.9 秒）
+- `ax_g` = −0.024414 g
+- `ay_g` = −0.050049 g
+- `az_g` = +0.966553 g
 
 ### 2.2 字段语义
 
-#### `ts_us`
-- 来源：固件 `esp_timer_get_time()` 的 **低 32 位**，单调微秒
-- **回卷**：每约 71.6 分钟（4,294 秒）回到 0；bench 调试场景通常不会触发。如需更长会话不回卷，可让固件用手动 uint64→decimal 转换（nano printf 不支持 `%llu`，必须自己写 ~15 行 helper）
+#### `ts_ms`
+- 来源：固件 `esp_timer_get_time() / 1000`，单调毫秒
+- **回卷**：uint32 毫秒计数约 49.7 天回到 0；bench 调试场景通常不会触发
 - 行内单调递增 —— 若观察到回退或大跳，说明回卷发生或读到了非样本行
 
-#### `ax / ay / az`
-- 来自 QMA6100P 三轴加速度计，±2g 量程，14-bit 原始读数已展开到 int16
-- **直接十进制有符号**，无需任何位运算还原
-- 物理换算：`g = value / 16384.0`，1 g ≈ 16384
-- 静止平放时 `az ≈ 16384`（重力沿 z 轴）
+#### `ax_g / ay_g / az_g`
+- 来自 QMA6100P 三轴加速度计，当前配置为 ±2g 量程
+- 固件已将原始 count 换算成 g：`g = raw_count / 4096.0`
+- 静止平放时，重力方向所在轴通常接近 `±1.0`
 
 ---
 
@@ -89,7 +88,7 @@ loop:
     if part count != 4: bad_lines += 1; continue
     try parse each part as base-10 signed int
     if any parse fails: bad_lines += 1; continue
-    yield ImuSample(ts_us, ax, ay, az)
+    yield ImuSample(ts_ms, ax_g, ay_g, az_g)
 ```
 
 ### 3.2 错误恢复
@@ -150,8 +149,8 @@ with serial.Serial('/dev/ttyUSB0', 115200, timeout=1) as s:
         line = s.readline().decode('ascii', errors='ignore')
         sample = parse(line)
         if sample:
-            ts_us, ax, ay, az = sample
-            print(ts_us, ax, ay, az)
+            ts_ms, ax_g, ay_g, az_g = sample
+            print(ts_ms, ax_g, ay_g, az_g)
 ```
 
 完整版（含 dataclass、健康统计、CLI demo）：[`tools/imu_mic_sync_receiver.py`](../tools/imu_mic_sync_receiver.py)。
@@ -162,7 +161,7 @@ with serial.Serial('/dev/ttyUSB0', 115200, timeout=1) as s:
 import pandas as pd
 
 df = pd.read_csv('dump.txt', header=None,
-                 names=['ts_us', 'ax', 'ay', 'az'],
+                 names=['ts_ms', 'ax_g', 'ay_g', 'az_g'],
                  comment='#')
 # 完成。已是十进制有符号，无需后处理。
 ```
@@ -173,10 +172,8 @@ df = pd.read_csv('dump.txt', header=None,
 #include <stdio.h>
 #include <stdint.h>
 
-int parse_line(const char* line, uint32_t* ts, int16_t* ax, int16_t* ay, int16_t* az) {
-    int x, y, z;
-    if (sscanf(line, "%u,%d,%d,%d", ts, &x, &y, &z) != 4) return 0;
-    *ax = (int16_t)x; *ay = (int16_t)y; *az = (int16_t)z;
+int parse_line(const char* line, uint32_t* ts, float* ax_g, float* ay_g, float* az_g) {
+    if (sscanf(line, "%u,%f,%f,%f", ts, ax_g, ay_g, az_g) != 4) return 0;
     return 1;
 }
 ```
@@ -228,9 +225,9 @@ head -c 100000 /dev/ttyUSB0 > dump.txt
 
 - [ ] 总样本数 ≈ 6000 ± 30（100 Hz × 60 s）
 - [ ] `bad_lines < 50`（启动期噪声 + 偶发坏行）
-- [ ] 任意相邻样本 `(ts_us_next − ts_us_prev)` 在 8000–12000 µs 范围（10 ms ± 20% 抖动）
-- [ ] 静止时 `az` 均值在 +16000 ~ +17000（约 1 g）
-- [ ] `ax` 和 `ay` 静止时接近 0（±200 内）
+- [ ] 任意相邻样本 `(ts_ms_next - ts_ms_prev)` 在 8-12 ms 范围（10 ms ± 20% 抖动）
+- [ ] 静止时重力方向所在轴均值约为 `±1.0` g
+- [ ] `ax_g` 和 `ay_g` 静止时接近 0（约 ±0.05 g 内）
 - [ ] 拍击/晃动板子时三轴有明显变化
 
 ---
@@ -243,19 +240,15 @@ import pandas as pd
 
 # 加载（已是十进制有符号，无需后处理）
 df = pd.read_csv('dump.txt', header=None,
-                 names=['ts_us', 'ax', 'ay', 'az'],
+                 names=['ts_ms', 'ax_g', 'ay_g', 'az_g'],
                  comment='#')
 
-# 时间换算（注意 32-bit 回卷：若区间跨越 71 分钟，需要 numpy.unwrap-like 处理）
-df['t_s'] = (df['ts_us'] - df['ts_us'].iloc[0]) / 1e6
-df['ax_g'] = df['ax'] / 16384.0
-df['ay_g'] = df['ay'] / 16384.0
-df['az_g'] = df['az'] / 16384.0
-
+# 时间换算（注意 32-bit 回卷：若区间跨越约 49.7 天，需要 numpy.unwrap-like 处理）
+df['t_s'] = (df['ts_ms'] - df['ts_ms'].iloc[0]) / 1e3
 # 检测丢样
-dt_us = df['ts_us'].diff().dropna()
-print(f"sample period mean={dt_us.mean():.0f}µs  std={dt_us.std():.0f}µs  "
-      f"max={dt_us.max()}µs  drops≈{(dt_us > 15000).sum()}")
+dt_ms = df['ts_ms'].diff().dropna()
+print(f"sample period mean={dt_ms.mean():.1f}ms  std={dt_ms.std():.1f}ms  "
+      f"max={dt_ms.max()}ms  drops≈{(dt_ms > 15).sum()}")
 
 # 简单的呼吸率估计（如果板子贴在胸口）
 import scipy.signal as sg

@@ -8,6 +8,11 @@
 // sees only IMU + STAT. Flip to 1 to re-enable.
 #define AUDIO_CAPTURE_ENABLED   0
 
+// LCD chart toggle. When enabled, the firmware initializes the onboard ST7789
+// LCD and draws X/Y/Z acceleration curves with LVGL while UART streaming stays
+// active.
+#define IMU_LCD_CHART_ENABLED  1
+
 // Audio (ES8388, I2S) — only consulted when AUDIO_CAPTURE_ENABLED == 1.
 #define AUDIO_INPUT_SAMPLE_RATE 8000
 #define AUDIO_FRAME_SAMPLES     80           // 10 ms @ 8 kHz — tuned for breathing-sound capture
@@ -23,6 +28,22 @@
 #define I2C_FREQ_HZ             400000
 #define ES8388_I2C_ADDR         0x10
 #define QMA6100P_I2C_ADDR       0x12
+
+// LCD (ST7789 over SPI2, backlight/reset through XL9555)
+#define LCD_SCLK_PIN            GPIO_NUM_12
+#define LCD_MOSI_PIN            GPIO_NUM_11
+#define LCD_MISO_PIN            GPIO_NUM_13
+#define LCD_DC_PIN              GPIO_NUM_40
+#define LCD_CS_PIN              GPIO_NUM_21
+#define DISPLAY_WIDTH           320
+#define DISPLAY_HEIGHT          240
+#define DISPLAY_MIRROR_X        true
+#define DISPLAY_MIRROR_Y        false
+#define DISPLAY_SWAP_XY         true
+#define DISPLAY_OFFSET_X        0
+#define DISPLAY_OFFSET_Y        0
+#define DISPLAY_BACKLIGHT_OUTPUT_INVERT true
+#define XL9555_I2C_ADDR         0x20
 
 // IMU sample rate
 #define IMU_SAMPLE_RATE_HZ      100

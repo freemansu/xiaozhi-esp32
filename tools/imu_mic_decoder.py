@@ -3,9 +3,9 @@
 
 Per-line format (ASCII, one IMU sample per line):
 
-    <ts_us:%u>,<ax:%d>,<ay:%d>,<az:%d>
+    <ts_ms:%u>,<ax_g:%f>,<ay_g:%f>,<az_g:%f>
 
-All values are decimal; ax/ay/az are signed int16.
+All values are decimal; ax_g/ay_g/az_g are acceleration in g.
 
 Usage:
 
@@ -13,14 +13,14 @@ Usage:
 
 Produces:
 
-    out/imu.csv     ts_us, ax, ay, az    (decimal, signed)
+    out/imu.csv     ts_ms, ax_g, ay_g, az_g
 
 Bad/blank/comment lines are silently skipped and counted as `bad_lines`.
 
 Since the firmware now emits plain decimal CSV, the simplest alternative is:
 
     pandas.read_csv('dump.txt', header=None,
-                    names=['ts_us','ax','ay','az'], comment='#')
+                    names=['ts_ms','ax_g','ay_g','az_g'], comment='#')
 """
 
 from __future__ import annotations
@@ -32,9 +32,9 @@ import sys
 from typing import Iterable, List, Tuple
 
 
-def parse_lines(lines: Iterable[str]) -> Tuple[List[Tuple[int, int, int, int]], int]:
+def parse_lines(lines: Iterable[str]) -> Tuple[List[Tuple[int, float, float, float]], int]:
     """Parse text lines. Returns (rows, bad_lines)."""
-    rows: List[Tuple[int, int, int, int]] = []
+    rows: List[Tuple[int, float, float, float]] = []
     bad = 0
     for raw in lines:
         line = raw.strip()
@@ -45,14 +45,14 @@ def parse_lines(lines: Iterable[str]) -> Tuple[List[Tuple[int, int, int, int]], 
             bad += 1
             continue
         try:
-            ts_us = int(parts[0])
-            ax = int(parts[1])
-            ay = int(parts[2])
-            az = int(parts[3])
+            ts_ms = int(parts[0])
+            ax_g = float(parts[1])
+            ay_g = float(parts[2])
+            az_g = float(parts[3])
         except ValueError:
             bad += 1
             continue
-        rows.append((ts_us, ax, ay, az))
+        rows.append((ts_ms, ax_g, ay_g, az_g))
     return rows, bad
 
 
@@ -76,7 +76,7 @@ def main() -> None:
     out_path = os.path.join(args.out, 'imu.csv')
     with open(out_path, 'w', newline='') as f:
         w = csv.writer(f)
-        w.writerow(['ts_us', 'ax', 'ay', 'az'])
+        w.writerow(['ts_ms', 'ax_g', 'ay_g', 'az_g'])
         w.writerows(rows)
 
     print(f"parsed {len(rows)} samples, {bad} bad lines -> {out_path}",

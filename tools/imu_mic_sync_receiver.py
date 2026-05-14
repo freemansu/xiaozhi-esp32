@@ -5,14 +5,14 @@ Wire-protocol reference: docs/imu_mic_sync_protocol.md
 
 Per-line format (ASCII, one IMU sample per line, LF-terminated):
 
-    <ts_us:%u>,<ax:%d>,<ay:%d>,<az:%d>
+    <ts_ms:%u>,<ax_g:%f>,<ay_g:%f>,<az_g:%f>
 
-All values are DECIMAL. ts_us is the low 32 bits of the device timer in
-microseconds (wraps every ~71 minutes). ax/ay/az are signed int16.
+All values are DECIMAL. ts_ms is milliseconds since device boot. ax_g/ay_g/az_g
+are acceleration in g.
 
 Example:
 
-    100884214,100,0,16384
+    100884,0.024414,0.000000,1.000000
 
 Quick start:
 
@@ -25,7 +25,7 @@ As a library:
 
     with ImuMicSyncReceiver('/dev/ttyUSB0') as rx:
         for frame in rx.stream():
-            print(frame.ts_us, frame.ax, frame.ay, frame.az)
+            print(frame.ts_ms, frame.ax_g, frame.ay_g, frame.az_g)
 """
 
 from __future__ import annotations
@@ -43,28 +43,23 @@ except ImportError:
     sys.exit(1)
 
 
-IMU_G_PER_COUNT = 1.0 / 16384.0   # ±2g @ 14-bit
-
-
 @dataclass(frozen=True)
 class ImuFrame:
     """One QMA6100P 3-axis accelerometer sample parsed from a text line."""
-    ts_us: int
-    ax: int
-    ay: int
-    az: int
+    ts_ms: int
+    ax_g: float
+    ay_g: float
+    az_g: float
 
     @property
     def g(self) -> Tuple[float, float, float]:
-        return (self.ax * IMU_G_PER_COUNT,
-                self.ay * IMU_G_PER_COUNT,
-                self.az * IMU_G_PER_COUNT)
+        return (self.ax_g, self.ay_g, self.az_g)
 
 
 def _parse_line(line: str) -> Optional[ImuFrame]:
     """Parse one CSV line. Returns None for blank/comment/malformed lines.
 
-    Fields are decimal: ts_us (u32), ax/ay/az (signed int16).
+    Fields are decimal: ts_ms (u32), ax_g/ay_g/az_g (float, g).
     """
     line = line.strip()
     if not line or line.startswith('#'):
@@ -73,13 +68,13 @@ def _parse_line(line: str) -> Optional[ImuFrame]:
     if len(parts) != 4:
         return None
     try:
-        ts_us = int(parts[0])
-        ax = int(parts[1])
-        ay = int(parts[2])
-        az = int(parts[3])
+        ts_ms = int(parts[0])
+        ax_g = float(parts[1])
+        ay_g = float(parts[2])
+        az_g = float(parts[3])
     except ValueError:
         return None
-    return ImuFrame(ts_us=ts_us, ax=ax, ay=ay, az=az)
+    return ImuFrame(ts_ms=ts_ms, ax_g=ax_g, ay_g=ay_g, az_g=az_g)
 
 
 class ImuMicSyncReceiver:
@@ -189,7 +184,7 @@ def _demo(port: str, baud: int) -> None:
                 last_print = now
                 gx, gy, gz = last_imu.g
                 print(f"frames={count:6d}  bad_lines={rx.bad_lines:4d}  "
-                      f"ts_us={last_imu.ts_us:>16d}  "
+                      f"ts_ms={last_imu.ts_ms:>12d}  "
                       f"g=({gx:+.3f},{gy:+.3f},{gz:+.3f})")
         except KeyboardInterrupt:
             print()

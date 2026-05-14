@@ -29,6 +29,9 @@ public:
     // Pop one frame from the ringbuffer (blocking with timeout). Returns true on success.
     bool Pop(Frame* out, TickType_t timeout_ticks);
 
+    // Copies the latest sampled frame without consuming the UART/muxer stream.
+    bool Latest(Frame* out);
+
     uint32_t DropCount() const { return drop_count_; }
 
 private:
@@ -44,6 +47,9 @@ private:
     uint16_t             seq_ = 0;
     uint64_t             last_ts_us_ = 0;
     uint32_t             drop_count_ = 0;
+    Frame                latest_{};
+    bool                 has_latest_ = false;
+    portMUX_TYPE         latest_mux_ = portMUX_INITIALIZER_UNLOCKED;
 };
 
 }  // namespace imu_sync

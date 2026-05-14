@@ -823,6 +823,12 @@ else()
 endif()
 list(APPEND SOURCES ${BOARD_SOURCES})
 
+if(CONFIG_BOARD_TYPE_ATK_DNESP32S3_IMU_SYNC)
+    list(APPEND SOURCES
+        "boards/atk-dnesp32s3-imu-sync/imu_chart.cc"
+    )
+endif()
+
 # Select audio processor according to Kconfig
 if(CONFIG_USE_AUDIO_PROCESSOR)
     list(APPEND SOURCES "audio/processors/afe_audio_processor.cc")

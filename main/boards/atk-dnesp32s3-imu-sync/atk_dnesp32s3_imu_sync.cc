@@ -8,6 +8,7 @@
 #include "config.h"
 #include "audio_capture.h"
 #include "imu_capture.h"
+#include "imu_chart.h"
 #include "frame_muxer.h"
 #include "qma6100p.h"
 #include "uart_sink.h"
@@ -69,12 +70,17 @@ extern "C" void debug_app_main(void) {
     static ImuCapture imu_cap(&imu, IMU_SAMPLE_RATE_HZ);
     if (!imu_cap.Start()) abort();
 
-    // Step 6: UART sink.
+    // Step 6: LCD chart. Keep UART capture alive even if LCD init fails.
+#if IMU_LCD_CHART_ENABLED
+    StartImuChart(bus, &imu_cap);
+#endif
+
+    // Step 7: UART sink.
     static UartSink sink(UART_SINK_PORT, UART_SINK_BAUD,
                          /*tx*/ GPIO_NUM_43, /*rx*/ GPIO_NUM_44,
                          UART_SINK_TX_BUF_BYTES);
 
-    // Step 6.5: one-shot diagnostic probe — dump key QMA6100P registers as a
+    // Step 7.5: one-shot diagnostic probe — dump key QMA6100P registers as a
     // comment line so we can see why ReadSample() returns zeros. The Python
     // receiver/decoder both skip lines starting with '#'.
     {
@@ -83,7 +89,8 @@ extern "C" void debug_app_main(void) {
             "# probe id=%02X "
             "r01=%02X r02=%02X r03=%02X r04=%02X r05=%02X r06=%02X r07=%02X "
             "r08=%02X r09=%02X r0A=%02X r0B=%02X "
-            "r0F=%02X r10=%02X r11=%02X r33=%02X r36=%02X\n",
+            "r0F=%02X r10=%02X r11=%02X r12=%02X r33=%02X r36=%02X "
+            "r4A=%02X r56=%02X r5F=%02X\n",
             imu.ReadRegister(0x00),
             imu.ReadRegister(0x01), imu.ReadRegister(0x02),
             imu.ReadRegister(0x03), imu.ReadRegister(0x04),
@@ -92,15 +99,17 @@ extern "C" void debug_app_main(void) {
             imu.ReadRegister(0x09), imu.ReadRegister(0x0A),
             imu.ReadRegister(0x0B),
             imu.ReadRegister(0x0F), imu.ReadRegister(0x10),
-            imu.ReadRegister(0x11), imu.ReadRegister(0x33),
-            imu.ReadRegister(0x36));
+            imu.ReadRegister(0x11), imu.ReadRegister(0x12),
+            imu.ReadRegister(0x33), imu.ReadRegister(0x36),
+            imu.ReadRegister(0x4A), imu.ReadRegister(0x56),
+            imu.ReadRegister(0x5F));
         if (n > 0 && n <= static_cast<int>(sizeof(probe))) {
             sink.WriteFrame(reinterpret_cast<const uint8_t*>(probe),
                             static_cast<size_t>(n));
         }
     }
 
-    // Step 7: muxer (audio_ptr may be nullptr — muxer degrades to IMU-only).
+    // Step 8: muxer (audio_ptr may be nullptr — muxer degrades to IMU-only).
     static FrameMuxer muxer(audio_ptr, &imu_cap, &sink);
     if (!muxer.Start()) abort();
 

@@ -25,7 +25,7 @@ idf.py -p /dev/ttyUSB0 flash
 
 ⚠️ This firmware **disables all logging**. After flashing, the serial port
 emits only the CSV data lines (`idf.py monitor` will look like a torrent
-of `<ts_us>,<ax>,<ay>,<az>` lines — that's normal).
+of `<ts_ms>,<ax_g>,<ay_g>,<az_g>` lines — that's normal).
 
 ## Watch the live stream
 
@@ -39,9 +39,9 @@ cat /dev/ttyUSB0
 Expected (one line every ~10 ms):
 
 ```
-000000000001E848,0064,0000,4000
-000000000001ECA0,0063,FFFF,3FFE
-000000000001F0F8,FF9C,8000,0001
+100884,0.024414,0.000000,1.000000
+100894,0.024170,-0.000244,0.999512
+100904,-0.024414,-0.050049,0.966553
 ...
 ```
 
@@ -62,19 +62,16 @@ with open('dump.txt', 'wb') as f:
 
 ```
 python3 tools/imu_mic_decoder.py dump.txt --out out/
-# → out/imu.csv  (decimal, signed: ts_us, ax, ay, az)
+# -> out/imu.csv  (ts_ms, ax_g, ay_g, az_g)
 ```
 
 Or one-line via pandas (no script needed):
 
 ```python
 import pandas as pd
-df = (pd.read_csv('dump.txt', header=None,
-                  names=['ts_us','ax','ay','az'],
-                  dtype=str, comment='#')
-        .apply(lambda c: c.map(lambda x: int(x, 16))))
-for c in ('ax', 'ay', 'az'):
-    df[c] = df[c].where(df[c] < 0x8000, df[c] - 0x10000)
+df = pd.read_csv('dump.txt', header=None,
+                 names=['ts_ms','ax_g','ay_g','az_g'],
+                 comment='#')
 ```
 
 ## Realtime Python receiver
@@ -87,7 +84,7 @@ python3 tools/imu_mic_sync_receiver.py /dev/ttyUSB0
 Prints one status line per second:
 
 ```
-frames=  3000  bad_lines=  12  ts_us=         30000000  g=(+0.02,-0.01,+1.00)
+frames=  3000  bad_lines=  12  ts_ms=       30000  g=(+0.02,-0.01,+1.00)
 ```
 
 As a library:
@@ -97,13 +94,13 @@ from imu_mic_sync_receiver import ImuMicSyncReceiver
 
 with ImuMicSyncReceiver('/dev/ttyUSB0') as rx:
     for f in rx.stream():
-        print(f.ts_us, f.g)
+        print(f.ts_ms, f.g)
 ```
 
 ## Sanity checks
 
-- Lines arrive at ~100 Hz; relative `ts_us` diff between consecutive samples is ~10 000 µs.
-- Static board: `az ≈ +16384` (1 g in raw 14-bit counts) → roughly 1.0 g.
+- Lines arrive at ~100 Hz; relative `ts_ms` diff between consecutive samples is about 10 ms.
+- Static board: one axis should be near `±1.0` g.
 - Shake/tap the board: all three axes show clear excursions.
 - `bad_lines` should stay below ~50 over a 60 s session (boot noise + occasional malformed line).
 

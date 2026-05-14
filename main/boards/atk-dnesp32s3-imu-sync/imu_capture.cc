@@ -80,6 +80,11 @@ void ImuCapture::WorkerLoop() {
         f.ay    = s.ay;
         f.az    = s.az;
 
+        portENTER_CRITICAL(&latest_mux_);
+        latest_ = f;
+        has_latest_ = true;
+        portEXIT_CRITICAL(&latest_mux_);
+
         size_t sent = xStreamBufferSend(ring_, &f, sizeof(f), 0);
         if (sent != sizeof(f)) drop_count_++;
     }
@@ -88,6 +93,17 @@ void ImuCapture::WorkerLoop() {
 bool ImuCapture::Pop(Frame* out, TickType_t timeout) {
     size_t got = xStreamBufferReceive(ring_, out, sizeof(Frame), timeout);
     return got == sizeof(Frame);
+}
+
+bool ImuCapture::Latest(Frame* out) {
+    bool ok;
+    portENTER_CRITICAL(&latest_mux_);
+    ok = has_latest_;
+    if (ok) {
+        *out = latest_;
+    }
+    portEXIT_CRITICAL(&latest_mux_);
+    return ok;
 }
 
 }  // namespace imu_sync
