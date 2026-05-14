@@ -74,6 +74,32 @@ extern "C" void debug_app_main(void) {
                          /*tx*/ GPIO_NUM_43, /*rx*/ GPIO_NUM_44,
                          UART_SINK_TX_BUF_BYTES);
 
+    // Step 6.5: one-shot diagnostic probe — dump key QMA6100P registers as a
+    // comment line so we can see why ReadSample() returns zeros. The Python
+    // receiver/decoder both skip lines starting with '#'.
+    {
+        char probe[320];
+        int n = snprintf(probe, sizeof(probe),
+            "# probe id=%02X "
+            "r01=%02X r02=%02X r03=%02X r04=%02X r05=%02X r06=%02X r07=%02X "
+            "r08=%02X r09=%02X r0A=%02X r0B=%02X "
+            "r0F=%02X r10=%02X r11=%02X r33=%02X r36=%02X\n",
+            imu.ReadRegister(0x00),
+            imu.ReadRegister(0x01), imu.ReadRegister(0x02),
+            imu.ReadRegister(0x03), imu.ReadRegister(0x04),
+            imu.ReadRegister(0x05), imu.ReadRegister(0x06),
+            imu.ReadRegister(0x07), imu.ReadRegister(0x08),
+            imu.ReadRegister(0x09), imu.ReadRegister(0x0A),
+            imu.ReadRegister(0x0B),
+            imu.ReadRegister(0x0F), imu.ReadRegister(0x10),
+            imu.ReadRegister(0x11), imu.ReadRegister(0x33),
+            imu.ReadRegister(0x36));
+        if (n > 0 && n <= static_cast<int>(sizeof(probe))) {
+            sink.WriteFrame(reinterpret_cast<const uint8_t*>(probe),
+                            static_cast<size_t>(n));
+        }
+    }
+
     // Step 7: muxer (audio_ptr may be nullptr — muxer degrades to IMU-only).
     static FrameMuxer muxer(audio_ptr, &imu_cap, &sink);
     if (!muxer.Start()) abort();

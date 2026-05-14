@@ -26,6 +26,10 @@ public:
 
     // Power-on: takes device out of standby into normal mode.
     bool PowerOn();
+
+    // Bench-diagnostic: expose raw register read so the boot-time probe in
+    // debug_app_main can dump chip state without needing to subclass.
+    uint8_t ReadRegister(uint8_t reg) { return ReadReg(reg); }
 };
 
 }  // namespace imu_sync
