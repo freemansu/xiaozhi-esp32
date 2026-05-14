@@ -84,18 +84,18 @@ void FrameMuxer::EmitAudio(const AudioCapture::Frame&) {
 }
 
 void FrameMuxer::EmitImu(const ImuCapture::Frame& f) {
-    // Split the 64-bit timestamp into two 32-bit halves to avoid `%llX`,
-    // which is unreliable under ESP-IDF's nano printf (CONFIG_NEWLIB_NANO_FORMAT=y).
-    const uint32_t ts_hi = static_cast<uint32_t>(f.ts_us >> 32);
+    // Decimal output. Timestamp is the LOW 32 BITS of esp_timer_get_time() in
+    // microseconds; wraps to 0 every ~71 minutes (4294 seconds). Acceptable
+    // for bench debug; if longer sessions are needed, switch to a manual
+    // uint64->decimal conversion since nano printf does not support %llu.
     const uint32_t ts_lo = static_cast<uint32_t>(f.ts_us & 0xFFFFFFFFULL);
     char line[40];
     int n = snprintf(line, sizeof(line),
-                     "%08X%08X,%04X,%04X,%04X\n",
-                     static_cast<unsigned>(ts_hi),
+                     "%u,%d,%d,%d\n",
                      static_cast<unsigned>(ts_lo),
-                     static_cast<unsigned>(static_cast<uint16_t>(f.ax)),
-                     static_cast<unsigned>(static_cast<uint16_t>(f.ay)),
-                     static_cast<unsigned>(static_cast<uint16_t>(f.az)));
+                     static_cast<int>(f.ax),
+                     static_cast<int>(f.ay),
+                     static_cast<int>(f.az));
     if (n > 0 && n <= static_cast<int>(sizeof(line))) {
         sink_->WriteFrame(reinterpret_cast<const uint8_t*>(line),
                           static_cast<size_t>(n));

@@ -5,11 +5,14 @@ Wire-protocol reference: docs/imu_mic_sync_protocol.md
 
 Per-line format (ASCII, one IMU sample per line, LF-terminated):
 
-    <ts_us:%016X>,<ax:%04X>,<ay:%04X>,<az:%04X>
+    <ts_us:%u>,<ax:%d>,<ay:%d>,<az:%d>
+
+All values are DECIMAL. ts_us is the low 32 bits of the device timer in
+microseconds (wraps every ~71 minutes). ax/ay/az are signed int16.
 
 Example:
 
-    000000000001E848,0064,0000,4000
+    100884214,100,0,16384
 
 Quick start:
 
@@ -59,7 +62,10 @@ class ImuFrame:
 
 
 def _parse_line(line: str) -> Optional[ImuFrame]:
-    """Parse one CSV line. Returns None for blank/comment/malformed lines."""
+    """Parse one CSV line. Returns None for blank/comment/malformed lines.
+
+    Fields are decimal: ts_us (u32), ax/ay/az (signed int16).
+    """
     line = line.strip()
     if not line or line.startswith('#'):
         return None
@@ -67,16 +73,12 @@ def _parse_line(line: str) -> Optional[ImuFrame]:
     if len(parts) != 4:
         return None
     try:
-        ts_us = int(parts[0], 16)
-        ax = int(parts[1], 16)
-        ay = int(parts[2], 16)
-        az = int(parts[3], 16)
+        ts_us = int(parts[0])
+        ax = int(parts[1])
+        ay = int(parts[2])
+        az = int(parts[3])
     except ValueError:
         return None
-    # int16 two's-complement reconstruction
-    if ax >= 0x8000: ax -= 0x10000
-    if ay >= 0x8000: ay -= 0x10000
-    if az >= 0x8000: az -= 0x10000
     return ImuFrame(ts_us=ts_us, ax=ax, ay=ay, az=az)
 
 

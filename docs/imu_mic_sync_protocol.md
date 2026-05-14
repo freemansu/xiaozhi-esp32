@@ -1,10 +1,10 @@
 # IMU + Microphone Sync — UART Wire Protocol
 
-> 版本 2.0 · 2026-05-13 · ATK-DNESP32S3 IMU+Mic Sync 调试固件
+> 版本 2.1 · 2026-05-14 · ATK-DNESP32S3 IMU+Mic Sync 调试固件
 > 参考实现：[`tools/imu_mic_decoder.py`](../tools/imu_mic_decoder.py)（离线）
 > · [`tools/imu_mic_sync_receiver.py`](../tools/imu_mic_sync_receiver.py)（实时）
 
-设备通过 UART0 推送 **ASCII 文本流**：每行一个 IMU 样本，hex 字段以逗号分隔，LF 结尾。本文档定义了行格式、字段语义和接收端解析策略。
+设备通过 UART0 推送 **ASCII 文本流**：每行一个 IMU 样本，**十进制**字段以逗号分隔，LF 结尾。本文档定义了行格式、字段语义和接收端解析策略。
 
 > ⚠️ **v2.0 重大变更**
 > 之前的二进制帧协议（SYNC + TLV + CRC）已废弃。改为单一文本格式后：
@@ -35,51 +35,43 @@
 <ts_us><,><ax><,><ay><,><az><LF>
 ```
 
-| 字段 | 类型 | 宽度 | 值范围 | 编码 |
-|---|---|---:|---|---|
-| `ts_us` | u64 | 16 个 hex 字符 | 0 .. 0xFFFFFFFFFFFFFFFF | 大写 hex，零填充 |
-| `ax` | int16 → u16 | 4 个 hex 字符 | 0 .. 0xFFFF | 两位补码 hex |
-| `ay` | int16 → u16 | 4 个 hex 字符 | 0 .. 0xFFFF | 两位补码 hex |
-| `az` | int16 → u16 | 4 个 hex 字符 | 0 .. 0xFFFF | 两位补码 hex |
-| 分隔符 | ASCII 逗号 `,` | 1 | — | 字段间共 3 个 |
-| 行尾 | ASCII LF | 1 | — | — |
+| 字段 | 类型 | 编码 | 值范围 |
+|---|---|---|---|
+| `ts_us` | u32 | 十进制，**无符号** | 0 .. 4294967295 |
+| `ax` | int16 | 十进制，**有符号**（负值带 `-` 前缀） | -32768 .. 32767 |
+| `ay` | int16 | 十进制，有符号 | -32768 .. 32767 |
+| `az` | int16 | 十进制，有符号 | -32768 .. 32767 |
+| 分隔符 | ASCII 逗号 `,` | — | 字段间共 3 个 |
+| 行尾 | ASCII LF (`\n`) | — | — |
 
-**单行总长** = 16 + 1 + 4 + 1 + 4 + 1 + 4 + 1 = **32 字节**
+**字段宽度可变**（无零填充），典型行长 18–28 字节，最长 32 字节（`4294967295,-32768,-32768,-32768\n`）。
 
 ### 2.1 实例
 
 ```
-000000000001E848,0064,0000,4000
-000000000001ECA0,0063,FFFF,3FFE
-000000000001F0F8,FF9C,8000,0001
+100884214,100,0,16384
+100894214,99,-1,16382
+100904214,-100,-32768,1
 ```
 
 第三行解读：
-- `ts_us` = 0x1F0F8 = 127,736 µs
-- `ax` = 0xFF9C → 解释为 int16 = **−100**
-- `ay` = 0x8000 → 解释为 int16 = **−32768**
-- `az` = 0x0001 → +1
+- `ts_us` = 100,904,214 µs（≈ 100.9 秒）
+- `ax` = −100
+- `ay` = −32768
+- `az` = +1
 
 ### 2.2 字段语义
 
 #### `ts_us`
-- 来源：固件 `esp_timer_get_time()`，单调微秒，开机为零
-- 单调递增（**保证**）。接收端可以信任顺序；如果观察到回退，说明上位机串口 buffer 顺序异常或日志中混入了非数据行
-- 由于宽度 16 hex = 64 bit，实际无可能溢出
+- 来源：固件 `esp_timer_get_time()` 的 **低 32 位**，单调微秒
+- **回卷**：每约 71.6 分钟（4,294 秒）回到 0；bench 调试场景通常不会触发。如需更长会话不回卷，可让固件用手动 uint64→decimal 转换（nano printf 不支持 `%llu`，必须自己写 ~15 行 helper）
+- 行内单调递增 —— 若观察到回退或大跳，说明回卷发生或读到了非样本行
 
 #### `ax / ay / az`
 - 来自 QMA6100P 三轴加速度计，±2g 量程，14-bit 原始读数已展开到 int16
-- 物理换算：`g = signed_value / 16384.0`，1 g ≈ 16384
-- **printed as 16-bit 二位补码 bit pattern**：
-  - 正值 `100` → `0064`
-  - 负值 `-1` → `FFFF`
-  - 负值 `-32768` → `8000`
-- 接收端解析方法：
-  ```python
-  v = int(s, 16)
-  if v >= 0x8000:
-      v -= 0x10000
-  ```
+- **直接十进制有符号**，无需任何位运算还原
+- 物理换算：`g = value / 16384.0`，1 g ≈ 16384
+- 静止平放时 `az ≈ 16384`（重力沿 z 轴）
 
 ---
 
@@ -95,16 +87,15 @@ loop:
     if line starts with '#': continue                # comment, future-proof
     split line by ','
     if part count != 4: bad_lines += 1; continue
-    try parse each part as hex int
+    try parse each part as base-10 signed int
     if any parse fails: bad_lines += 1; continue
-    reconstruct signed ax/ay/az: v >= 0x8000 → v -= 0x10000
     yield ImuSample(ts_us, ax, ay, az)
 ```
 
 ### 3.2 错误恢复
 
-- **行结构错（字段数、hex 解析失败）**：丢弃该行，`bad_lines++`，继续读下一行
-- **启动期 ROM/bootloader 字节**：自然不会以合法行尾收尾或解析为 4 个 hex 字段，会被上面的"格式不对"分支吃掉
+- **行结构错（字段数、十进制解析失败）**：丢弃该行，`bad_lines++`，继续读下一行
+- **启动期 ROM/bootloader 字节**：自然不会被解析为 4 个十进制数字段，会被"格式不对"分支吃掉
 - **缓冲区无限增长保护**：单行不会超过 32 字节；如果连续读到 > 4096 字节仍没看到 `\n`，说明设备已挂或线路断了，建议清空缓冲并 `bad_lines++`
 
 ### 3.3 不需要的能力
@@ -114,11 +105,12 @@ loop:
 - LEN 字段验证
 - CRC16 计算与校验
 - 多种帧 TYPE 分发
+- 两位补码符号还原（直接十进制有符号）
 
 正面副作用：
-- 接收端代码量从约 250 行降到约 80 行
+- 接收端代码量从约 250 行降到约 60 行
 - 不再需要协议规范才能编写接收端 —— `pandas.read_csv` 一行搞定
-- 失去 CRC 错误检测，但 ASCII 文本对单 bit 翻转有天然容忍（错位字符基本无法解析为 hex）
+- 失去 CRC 错误检测，但 ASCII 文本对单 bit 翻转有天然容忍
 
 ---
 
@@ -149,23 +141,17 @@ def parse(line: str):
     if len(parts) != 4:
         return None
     try:
-        ts = int(parts[0], 16)
-        ax, ay, az = (int(p, 16) for p in parts[1:])
+        return tuple(int(p) for p in parts)
     except ValueError:
         return None
-    for v in (ax, ay, az):
-        pass  # 见下
-    ax = ax - 0x10000 if ax >= 0x8000 else ax
-    ay = ay - 0x10000 if ay >= 0x8000 else ay
-    az = az - 0x10000 if az >= 0x8000 else az
-    return ts, ax, ay, az
 
 with serial.Serial('/dev/ttyUSB0', 115200, timeout=1) as s:
     while True:
         line = s.readline().decode('ascii', errors='ignore')
         sample = parse(line)
         if sample:
-            print(sample)
+            ts_us, ax, ay, az = sample
+            print(ts_us, ax, ay, az)
 ```
 
 完整版（含 dataclass、健康统计、CLI demo）：[`tools/imu_mic_sync_receiver.py`](../tools/imu_mic_sync_receiver.py)。
@@ -175,13 +161,10 @@ with serial.Serial('/dev/ttyUSB0', 115200, timeout=1) as s:
 ```python
 import pandas as pd
 
-df = (pd.read_csv('dump.txt', header=None,
-                  names=['ts_us', 'ax', 'ay', 'az'],
-                  dtype=str, comment='#')
-        .apply(lambda c: c.map(lambda x: int(x, 16))))
-# Sign-fix the axis fields
-for col in ('ax', 'ay', 'az'):
-    df[col] = df[col].where(df[col] < 0x8000, df[col] - 0x10000)
+df = pd.read_csv('dump.txt', header=None,
+                 names=['ts_us', 'ax', 'ay', 'az'],
+                 comment='#')
+# 完成。已是十进制有符号，无需后处理。
 ```
 
 ### 5.3 C 接收端骨架
@@ -190,9 +173,9 @@ for col in ('ax', 'ay', 'az'):
 #include <stdio.h>
 #include <stdint.h>
 
-int parse_line(const char* line, uint64_t* ts, int16_t* ax, int16_t* ay, int16_t* az) {
-    unsigned x, y, z;
-    if (sscanf(line, "%" SCNx64 ",%x,%x,%x", ts, &x, &y, &z) != 4) return 0;
+int parse_line(const char* line, uint32_t* ts, int16_t* ax, int16_t* ay, int16_t* az) {
+    int x, y, z;
+    if (sscanf(line, "%u,%d,%d,%d", ts, &x, &y, &z) != 4) return 0;
     *ax = (int16_t)x; *ay = (int16_t)y; *az = (int16_t)z;
     return 1;
 }
@@ -220,8 +203,8 @@ head -c 100000 /dev/ttyUSB0 > dump.txt
 2. 2nd-stage bootloader 日志（根据 sdkconfig，通常已抑制；若未通过 `SDKCONFIG_DEFAULTS` 显式合并 `sdkconfig.defaults.atk-dnesp32s3-imu-sync`，则会有数 KB）
 
 这些噪声**不会**意外被解析为合法行，因为：
-- 它们一般包含非 hex 字符（字母 G–Z、空格、冒号等）
-- 即便恰好都是 hex 字符，字段数 != 4 也会被拒
+- 它们一般包含非数字字符（字母、空格、冒号、ANSI 转义等）
+- 即便偶然由数字构成，字段数 != 4 也会被拒
 - ROM 日志通常以非 LF 结尾或多行长度不一
 
 接收端 `bad_lines` 累加几个到几十个是正常的；超过 100 建议检查 sdkconfig 是否生效。
@@ -230,7 +213,7 @@ head -c 100000 /dev/ttyUSB0 > dump.txt
 
 ## 7. 协议演进与版本兼容
 
-- **当前版本 v2.0**：单一文本行格式，IMU-only
+- **当前版本 v2.1**：单一十进制文本行格式，IMU-only
 - 未来若新增数据源（陀螺仪、温度等），可扩展为：
   - 添加额外字段（向后不兼容：旧接收端会因字段数变化而 `bad_lines++`）
   - 或：用不同行前缀分类（如 `I,…` 表示 IMU，`G,…` 表示 gyro）
@@ -258,15 +241,12 @@ head -c 100000 /dev/ttyUSB0 > dump.txt
 import numpy as np
 import pandas as pd
 
-# 加载
-df = (pd.read_csv('dump.txt', header=None,
-                  names=['ts_us', 'ax', 'ay', 'az'],
-                  dtype=str, comment='#')
-        .apply(lambda c: c.map(lambda x: int(x, 16))))
-for col in ('ax', 'ay', 'az'):
-    df[col] = df[col].where(df[col] < 0x8000, df[col] - 0x10000)
+# 加载（已是十进制有符号，无需后处理）
+df = pd.read_csv('dump.txt', header=None,
+                 names=['ts_us', 'ax', 'ay', 'az'],
+                 comment='#')
 
-# 时间换算
+# 时间换算（注意 32-bit 回卷：若区间跨越 71 分钟，需要 numpy.unwrap-like 处理）
 df['t_s'] = (df['ts_us'] - df['ts_us'].iloc[0]) / 1e6
 df['ax_g'] = df['ax'] / 16384.0
 df['ay_g'] = df['ay'] / 16384.0

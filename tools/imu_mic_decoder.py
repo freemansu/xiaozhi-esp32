@@ -3,7 +3,9 @@
 
 Per-line format (ASCII, one IMU sample per line):
 
-    <ts_us:%016X>,<ax:%04X>,<ay:%04X>,<az:%04X>
+    <ts_us:%u>,<ax:%d>,<ay:%d>,<az:%d>
+
+All values are decimal; ax/ay/az are signed int16.
 
 Usage:
 
@@ -15,14 +17,10 @@ Produces:
 
 Bad/blank/comment lines are silently skipped and counted as `bad_lines`.
 
-Since the firmware now emits plain CSV, the simplest one-liner alternative is:
+Since the firmware now emits plain decimal CSV, the simplest alternative is:
 
-    pandas.read_csv('dump.txt', header=None, names=['ts_us','ax','ay','az'],
-                    dtype=str, comment='#') \\
-          .apply(lambda c: c.map(lambda x: int(x, 16)))
-
-But this script keeps the same CLI interface as the older binary decoder
-so existing workflows continue to work.
+    pandas.read_csv('dump.txt', header=None,
+                    names=['ts_us','ax','ay','az'], comment='#')
 """
 
 from __future__ import annotations
@@ -47,16 +45,13 @@ def parse_lines(lines: Iterable[str]) -> Tuple[List[Tuple[int, int, int, int]], 
             bad += 1
             continue
         try:
-            ts_us = int(parts[0], 16)
-            ax = int(parts[1], 16)
-            ay = int(parts[2], 16)
-            az = int(parts[3], 16)
+            ts_us = int(parts[0])
+            ax = int(parts[1])
+            ay = int(parts[2])
+            az = int(parts[3])
         except ValueError:
             bad += 1
             continue
-        if ax >= 0x8000: ax -= 0x10000
-        if ay >= 0x8000: ay -= 0x10000
-        if az >= 0x8000: az -= 0x10000
         rows.append((ts_us, ax, ay, az))
     return rows, bad
 
