@@ -154,10 +154,12 @@ class ImuMicSyncReceiver:
             except UnicodeDecodeError:
                 self.bad_lines += 1
                 continue
-            frame = _parse_line(line)
+            stripped = line.strip()
+            if not stripped or stripped.startswith('#'):
+                continue
+            frame = _parse_line(stripped)
             if frame is None:
-                if line:    # blank lines silently ignored
-                    self.bad_lines += 1
+                self.bad_lines += 1
                 continue
             self.frames_parsed += 1
             yield frame

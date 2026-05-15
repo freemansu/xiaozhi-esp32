@@ -15,7 +15,7 @@ Produces:
 
     out/imu.csv     ts_ms, ax_g, ay_g, az_g
 
-Bad/blank/comment lines are silently skipped and counted as `bad_lines`.
+Blank/comment lines are ignored. Malformed data lines are counted as `bad_lines`.
 
 Since the firmware now emits plain decimal CSV, the simplest alternative is:
 

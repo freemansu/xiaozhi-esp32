@@ -9,14 +9,16 @@
 #include <freertos/stream_buffer.h>
 #include <freertos/task.h>
 
+#include "config.h"
+
 namespace imu_sync {
 
 class AudioCapture {
 public:
     struct Pins { gpio_num_t mclk, bclk, ws, din; };
 
-    static constexpr int kSampleRate     = 8000;
-    static constexpr int kSamplesPerFrame = 80;    // 10 ms @ 8 kHz
+    static constexpr int kSampleRate = AUDIO_INPUT_SAMPLE_RATE;
+    static constexpr int kSamplesPerFrame = AUDIO_FRAME_SAMPLES;
 
     struct Frame {
         uint64_t ts_us;
@@ -31,6 +33,11 @@ public:
     bool Start();
     bool Pop(Frame* out, TickType_t timeout);
     uint32_t DropCount() const { return drop_count_; }
+
+    // Read one byte from the ES8388 over the codec I2C device handle. Returns
+    // 0xFF on transport error so a "dead" reading is visually obvious in a
+    // probe dump. Safe to call after Start() since InitEs8388() adds the dev.
+    uint8_t ReadCodecRegister(uint8_t reg) const;
 
 private:
     static void TaskTrampoline(void* arg);

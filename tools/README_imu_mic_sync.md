@@ -1,8 +1,9 @@
 # IMU+Mic Sync — How to Run
 
-Current mode: **IMU-only, ASCII CSV over UART0 @ 115200 8N1.** One sample per
-line. See [`../docs/imu_mic_sync_protocol.md`](../docs/imu_mic_sync_protocol.md)
-for the full wire format.
+Current mode: **IMU CSV over UART0 @ 115200 8N1 + microphone WAV recording to SD card.**
+One IMU sample per line. Audio is written to `/sdcard/audio/*.wav`. See
+[`../docs/imu_mic_sync_protocol.md`](../docs/imu_mic_sync_protocol.md) for the
+UART wire format.
 
 ## Build
 
@@ -24,8 +25,7 @@ idf.py -p /dev/ttyUSB0 flash
 ```
 
 ⚠️ This firmware **disables all logging**. After flashing, the serial port
-emits only the CSV data lines (`idf.py monitor` will look like a torrent
-of `<ts_ms>,<ax_g>,<ay_g>,<az_g>` lines — that's normal).
+emits only IMU CSV data plus occasional `# rec,...` recorder status lines.
 
 ## Watch the live stream
 
@@ -104,15 +104,18 @@ with ImuMicSyncReceiver('/dev/ttyUSB0') as rx:
 - Shake/tap the board: all three axes show clear excursions.
 - `bad_lines` should stay below ~50 over a 60 s session (boot noise + occasional malformed line).
 
-## Re-enabling audio (binary protocol revert)
+## Audio recording
 
-Audio output is compiled out via `AUDIO_CAPTURE_ENABLED=0` in
-`main/boards/atk-dnesp32s3-imu-sync/config.h`. The current firmware
-emits text-mode IMU only. If you want binary AUDIO + IMU + STAT back:
+The board now captures microphone PCM at `16 kHz / 16-bit / mono` and writes
+60-second WAV chunks to `/sdcard/audio/mic_*.wav`.
 
-1. See `docs/imu_mic_sync_protocol.md` — Appendix C.
-2. Flip `AUDIO_CAPTURE_ENABLED` to `1`.
-3. Revert `frame_muxer.cc` to the pre-text-mode revision.
+Recorder status is printed as comment lines, for example:
+
+```
+# rec,sd_mount=ok
+# rec,file=/sdcard/audio/mic_00000000.wav,rate=16000,bits=16,ch=1
+# rec,sec=12,rms=421,peak=3940,clipped=0,dropped=0,bytes=384044,file=/sdcard/audio/mic_00000000.wav
+```
 
 ## Reverting to voice-assistant firmware
 

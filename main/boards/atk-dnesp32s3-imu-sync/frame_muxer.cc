@@ -4,6 +4,7 @@
 #include <string.h>
 #include <esp_timer.h>
 
+#include "config.h"
 #include "frame_codec.h"   // retained for easy revert to binary protocol
 
 namespace imu_sync {
@@ -11,6 +12,7 @@ namespace imu_sync {
 namespace {
 constexpr uint64_t kStatPeriodUs = 1000000ULL;  // 1 Hz
 
+#if IMU_UART_EMIT_ENABLED
 void FormatAxisG(int16_t counts, char* out, size_t out_size) {
     int32_t scaled = static_cast<int32_t>(counts) * 1000000 / 4096;
     const bool neg = scaled < 0;
@@ -22,6 +24,7 @@ void FormatAxisG(int16_t counts, char* out, size_t out_size) {
              static_cast<int>(scaled / 1000000),
              static_cast<unsigned>(scaled % 1000000));
 }
+#endif
 }
 
 FrameMuxer::FrameMuxer(AudioCapture* a, ImuCapture* i, UartSink* sink)
@@ -92,6 +95,10 @@ void FrameMuxer::EmitAudio(const AudioCapture::Frame&) {
 }
 
 void FrameMuxer::EmitImu(const ImuCapture::Frame& f) {
+#if !IMU_UART_EMIT_ENABLED
+    (void)f;
+    return;
+#else
     // Decimal output. Timestamp is milliseconds since boot. A uint32_t
     // millisecond counter wraps after about 49.7 days.
     const uint32_t ts_ms = static_cast<uint32_t>(f.ts_us / 1000ULL);
@@ -111,6 +118,7 @@ void FrameMuxer::EmitImu(const ImuCapture::Frame& f) {
         sink_->WriteFrame(reinterpret_cast<const uint8_t*>(line),
                           static_cast<size_t>(n));
     }
+#endif
 }
 
 void FrameMuxer::EmitStat(uint64_t /*now_us*/) {

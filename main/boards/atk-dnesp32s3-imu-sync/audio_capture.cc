@@ -6,31 +6,37 @@
 namespace imu_sync {
 
 namespace {
-constexpr size_t kRingSlots = 8;
+constexpr size_t kRingSlots = 32;
 constexpr size_t kRingBytes = kRingSlots * sizeof(AudioCapture::Frame);
 
-// Minimal ES8388 ADC-line-in init. Register values from ES8388 datasheet rev D
-// "ADC single-ended input mode, no ALC bypass" reference flow.
+// ES8388 ADC init mirroring managed_components/.../es8388.c open() flow for
+// ADC/BOTH work mode. The state machine starts running when CHIPPOWER goes to
+// 0x00 — no explicit kick needed. DACCONTROL21 must stay at 0x80 (ADC LRCK
+// internal); writing 0xC0 there is the DAC-playback mode and silences I2S RX.
 constexpr uint8_t kEs8388Init[][2] = {
-    {0x00, 0x80}, // reset
+    {0x00, 0x80}, // CONTROL1: soft reset
     {0x00, 0x00},
-    {0x01, 0x58}, // master mode + analog enable
-    {0x02, 0xF3}, // power management — DAC disabled, ADC on
-    {0x03, 0x09}, // ADC LIN1 / RIN1 (line input)
-    {0x04, 0x00}, // DAC powered down
-    {0x09, 0x88}, // ADCCONTROL1: MIC PGA L/R = +24 dB (max). Bench-tune ADC digital volume (0x10/0x11) for additional boost if needed for quiet breathing sounds.
-    {0x0A, 0x00},
-    {0x0B, 0x02}, // ADCCONTROL3: ALC disabled (bit 7 = 0)
-    {0x0C, 0x0C}, // I2S 16-bit, slave (ESP32 generates BCLK/WS)
-    {0x0D, 0x02}, // ADC fs = MCLK/256
-    {0x10, 0x00}, // ADC volume L = 0 dB
-    {0x11, 0x00}, // ADC volume R = 0 dB
-    {0x17, 0x18}, // DAC I2S 16-bit (not used)
-    {0x1A, 0x00}, // DAC volume L
-    {0x1B, 0x00}, // DAC volume R
-    {0x27, 0xB8}, // ADC mixer = ADC input
-    {0x2A, 0xB8},
-    {0x2B, 0x80}, // DACCONTROL21: enable internal MCLK to ADC state machine
+    {0x19, 0x04}, // DACCONTROL3: mute DAC while we configure
+    {0x01, 0x50}, // CONTROL2
+    {0x02, 0x00}, // CHIPPOWER: power up all, state machine running
+    {0x35, 0xA0}, // disable internal DLL — improves low Fs stability
+    {0x37, 0xD0},
+    {0x39, 0xD0},
+    {0x08, 0x00}, // MASTERMODE: slave (ESP32 is I2S master)
+    {0x04, 0xC0}, // DACPOWER: DAC and outputs disabled (record only)
+    {0x00, 0x12}, // CONTROL1: Enfr=0, Play&Record mode
+    {0x17, 0x18}, // DACCONTROL1: 16-bit I2S (DAC side, harmless)
+    {0x18, 0x02}, // DACCONTROL2: SINGLE SPEED, Fs ratio 256
+    {0x2B, 0x80}, // DACCONTROL21: ADC LRCK as internal LRCK (KEEP at 0x80)
+    {0x03, 0xFF}, // ADCPOWER: power down ADC while we configure it
+    {0x09, 0x88}, // ADCCONTROL1: MIC PGA L/R = +24 dB
+    {0x0A, 0x00}, // ADCCONTROL2: LINPUT1 / RINPUT1 (line input)
+    {0x0B, 0x02}, // ADCCONTROL3
+    {0x0C, 0x0C}, // ADCCONTROL4: 16-bit I2S
+    {0x0D, 0x02}, // ADCCONTROL5: ADC Fs ratio 256
+    {0x10, 0x00}, // ADC L volume = 0 dB
+    {0x11, 0x00}, // ADC R volume = 0 dB
+    {0x03, 0x09}, // ADCPOWER: power on ADC
 };
 }  // namespace
 
@@ -139,6 +145,18 @@ void AudioCapture::Loop() {
 bool AudioCapture::Pop(Frame* out, TickType_t timeout) {
     size_t got = xStreamBufferReceive(ring_, out, sizeof(Frame), timeout);
     return got == sizeof(Frame);
+}
+
+uint8_t AudioCapture::ReadCodecRegister(uint8_t reg) const {
+    if (!codec_dev_) {
+        return 0xFF;
+    }
+    uint8_t value = 0xFF;
+    if (i2c_master_transmit_receive(codec_dev_, &reg, 1, &value, 1,
+                                    100 / portTICK_PERIOD_MS) != ESP_OK) {
+        return 0xFF;
+    }
+    return value;
 }
 
 }  // namespace imu_sync
